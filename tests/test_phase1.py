@@ -296,6 +296,17 @@ class Browser(unittest.TestCase):
             self.assertEqual(self.headers["location"], f"https://{host}/login")
         self.assertEqual(self.call("/login", host="server.example.org:8443"), 400)
 
+    def test_installation_links(self):
+        # A remote browser must never be directed back to its own loopback.
+        names = ["127.0.0.1", "[::1]", "localhost", "artimes"]
+        self.assertEqual(https_config.login_links(names, 8443), [])
+
+        names.extend(["[fd00::42]", "192.168.1.50"])
+        self.assertEqual(https_config.login_links(names, 9090), [
+            "https://192.168.1.50:9090/login",
+            "https://[fd00::42]:9090/login",
+        ])
+
     def test_caddy_issuers(self):
         names = ["192.168.10.11", "[2001:db8::1]"]
         local = https_config.config(8443, names, "")

@@ -72,6 +72,34 @@ class Installer(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("HTTPS auf allen Netzwerkschnittstellen, TCP 8443", result.stdout)
         self.assertIn("Nachzuinstallieren", result.stdout)
+        self.assertNotIn("erfolgreich installiert", result.stdout)
+
+    def test_completion(self):
+        # Exercise only the final message. Supply the domain and login links
+        # locally so no configuration file or network interface is needed.
+        definitions, marker, _ = SCRIPT.partition('\nparse_arguments "$@"')
+        self.assertTrue(marker)
+        scenario = r"""
+python=mock_addresses
+release=tests
+cat() { echo ""; }
+mock_addresses() { echo "$LINK"; }
+show_completion
+"""
+        link = "https://192.168.1.50:8443/login"
+        for address in (link, ""):
+            result = subprocess.run(
+                [BASH, "--noprofile", "--norc", "-s"],
+                input=definitions + scenario, cwd=ROOT, timeout=15,
+                env=dict(os.environ, LINK=address), encoding="utf-8",
+                capture_output=True, check=True)
+            self.assertIn("erfolgreich installiert", result.stdout)
+            if address:
+                self.assertIn("Browser", result.stdout)
+                self.assertTrue(result.stdout.rstrip().endswith(link))
+            else:
+                self.assertIn("Keine LAN-Adresse", result.stdout)
+                self.assertNotIn("https://", result.stdout)
 
     def test_download_without_privileges(self):
         # The mock accepts only the expected clone command and local comparison.

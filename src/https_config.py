@@ -37,6 +37,30 @@ def local_names() -> list[str]:
     return list(dict.fromkeys(names))
 
 
+def login_links(names: list[str], port: int) -> list[str]:
+    """Offer direct login links without relying on DNS on the client device."""
+    ipv4 = []
+    ipv6 = []
+    for host in names:
+        # Caddy also accepts local hostnames and loopback addresses. Neither
+        # reliably identifies this server from another machine on the LAN.
+        try:
+            address = ip_address(host.strip("[]"))
+        except ValueError:
+            continue
+        if address.is_loopback or address.is_unspecified:
+            continue
+
+        # Keep every interface available on multi-network servers. Show the
+        # shorter IPv4 links first and retain URL brackets around IPv6 hosts.
+        if address.version == 4:
+            ipv4.append(f"https://{address}:{port}/login")
+        else:
+            ipv6.append(f"https://[{address}]:{port}/login")
+
+    return ipv4 + ipv6
+
+
 def domain_name(value: str) -> str:
     """An empty setting keeps the installation local. Reject invalid public names."""
     name = value.strip().lower()
@@ -99,10 +123,8 @@ if __name__ == "__main__":
     names = local_names()
     content = config(port, names, domain)
     if options == ["--addresses"]:
-        for name in names[3:]:
-            print(f"Weboberfläche: https://{name}:{port}")
-        if domain:
-            print(f"Nach erfolgreicher Domainprüfung: https://{domain}:{port}")
+        for link in login_links(names, port):
+            print(link)
     elif options == ["--check"]:
         # Adapt a temporary candidate without starting another listener.
         import tempfile

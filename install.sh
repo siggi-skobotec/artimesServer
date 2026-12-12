@@ -645,7 +645,6 @@ verify_installation() {
     local attempt
     for attempt in {1..15}; do
         if ready; then
-            "$python" -IB "$release/https_config.py" --addresses
             echo "Lokales Caddy-Stammzertifikat: $ca"
             openssl x509 -in "$ca" -noout -fingerprint -sha256
             return
@@ -654,6 +653,31 @@ verify_installation() {
     done
 
     fail "Dienstprüfung fehlgeschlagen. Journal und manuellen Wiederherstellungsweg prüfen."
+}
+
+
+show_completion() {
+    # Keep the next step at the bottom of the terminal, after the certificate
+    # fingerprint. Only a verified installation reaches this point.
+    local links domain
+    links=$("$python" -IB "$release/https_config.py" --addresses)
+    domain=$(cat "$etc/domain")
+    if [[ -n $domain ]]; then
+        echo "Nach erfolgreicher Domainprüfung: https://$domain:$port/login"
+    fi
+
+    echo
+    echo "ArtimesServer wurde erfolgreich installiert."
+    echo
+    if [[ -z $links ]]; then
+        # A local health check can succeed even without an active LAN adapter.
+        echo "Keine LAN-Adresse gefunden. Prüfe die Netzwerkverbindung des Servers."
+        return
+    fi
+
+    echo "Weiter geht’s im Browser. Öffne den Link für dein LAN und melde dich an."
+    echo
+    printf '%s\n' "$links"
 }
 
 
@@ -684,3 +708,4 @@ prepare_release
 prepare_runtime
 activate_release
 verify_installation
+show_completion

@@ -31,11 +31,11 @@ Windows-Arbeitsbereich mit Python 3.12.14 der vorhandenen Codex-Laufzeit und GNU
 | Testgruppe | Ergebnis | Aussage |
 |---|---|---|
 | tests/test_deploy.py | 8 bestanden | Temporäre Verzeichnisse für Vorschau, Ersetzen, Wiederholen, Löschen, Reparieren und Abbruch bei Konflikten. Dienstverwaltung simuliert, Unix-Dateirechte unter Windows ausgenommen. |
-| tests/test_installer.py | 8 bestanden | Bash-Syntax der drei Shell-Dateien. Abgetrennter Vorprüfungsteil mit simuliertem Serverprofil, Rootstatus, Paketstand, freiem und belegtem Port, unzulässigen Parametern. Simulierte Git-Stände für Upgrade, Downgrade und unklare Reihenfolge. Keine Systemänderungen. |
+| tests/test_installer.py | 9 bestanden | Bash-Syntax der drei Shell-Dateien. Abgetrennter Vorprüfungsteil mit simuliertem Serverprofil, Rootstatus, Paketstand, freiem und belegtem Port, unzulässigen Parametern. Simulierte Git-Stände für Upgrade, Downgrade und unklare Reihenfolge. Abschlussmeldung mit und ohne LAN-Adresse. Keine Systemänderungen. |
 | Inventory | 5 bestanden | Synthetische LVM-, md-, Swap-, Btrfs- und SMART-Fälle, Systemmarkierung, fehlende Werte und fehlende Linux-Messquellen. |
 | Local | 7 bestanden, 1 übersprungen | Nachrichtenprüfung, simulierte UID, Cache, CLI-JSON, verweigerte Passwortänderung, wiederholte Konto-Initialisierung, Passwortlänge und Handler mit Speicherstreams. Echte Peer-UID über Linux-Socket ausstehend. |
-| Browser | 11 bestanden | Direkte WSGI-Aufrufe ohne Netzwerk. ADMIN-/USER-Anmeldung, maskierte Gerätedaten, grafische Elemente, Rollen, Host, Origin, CSRF, falsches Passwort, Drosselung, Abmeldung, Ablauf, Widerruf nach Kontowechsel, Daemon-Ausfall. |
-| **Summe** | **39 bestanden, 1 übersprungen, 0 fehlgeschlagen** | Kein Nachweis einer vollständigen Ubuntu-Installation. |
+| Browser | 12 bestanden | LAN-Links für IPv4 und IPv6. Direkte WSGI-Aufrufe ohne Netzwerk. ADMIN-/USER-Anmeldung, maskierte Gerätedaten, grafische Elemente, Rollen, Host, Origin, CSRF, falsches Passwort, Drosselung, Abmeldung, Ablauf, Widerruf nach Kontowechsel, Daemon-Ausfall. |
+| **Summe** | **41 bestanden, 1 übersprungen, 0 fehlgeschlagen** | Kein Nachweis einer vollständigen Ubuntu-Installation. |
 
 Unverändertes install.sh --check lehnte die Windows-Umgebung erwartungsgemäß vor der Installation ab. Keine produktiven Zugangsdaten verwendet. Kein Dienst wurde auf dem Entwicklungsrechner eingerichtet. Die Tests des Webcodes prüfen HTML-Antworten, keine visuelle Browserdarstellung oder echte SSH-Verbindung.
 
