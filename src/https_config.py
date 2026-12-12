@@ -20,20 +20,63 @@ def valid_name(name: str) -> bool:
         for part in name.split("."))
 
 
+def interface_hosts(interface: dict) -> list[str]:
+    """Keep usable addresses even when other entries on the same link are incomplete."""
+    entries = interface.get("addr_info")
+    if not isinstance(entries, list):
+        return []
+
+    hosts = []
+    for info in entries:
+        if not isinstance(info, dict):
+            continue
+        if info.get("tentative") or info.get("dadfailed"):
+            continue
+
+        # Only the local address identifies this server. Never substitute a
+        # peer or broadcast address when the local field is absent.
+        local = info.get("local")
+        if not isinstance(local, str):
+            continue
+        try:
+            address = ip_address(local)
+        except ValueError:
+            continue
+
+        # The host is used in both Caddy site URLs and HTTP Host headers.
+        if address.version == 6:
+            hosts.append(f"[{address}]")
+        else:
+            hosts.append(str(address))
+
+    return hosts
+
+
 def local_names() -> list[str]:
     """Include loopback for health checks and usable interface addresses for clients."""
     names = ["127.0.0.1", "[::1]", "localhost"]
     hostname = socket.gethostname().lower().split(".")[0]
     if valid_name(hostname):
         names.append(hostname)
-    output = subprocess.check_output(
-        ["ip", "-j", "address", "show", "up", "scope", "global"], timeout=5)
-    for interface in json.loads(output):
-        for info in interface.get("addr_info", []):
-            if info.get("tentative") or info.get("dadfailed"):
-                continue
-            address = ip_address(info["local"])
-            names.append(f"[{address}]" if address.version == 6 else str(address))
+
+    # A failed query needs an actionable diagnostic. A successful query with
+    # no usable LAN addresses still permits the local HTTPS health check.
+    try:
+        output = subprocess.check_output(
+            ["ip", "-j", "address", "show", "up", "scope", "global"], timeout=5)
+        interfaces = json.loads(output)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise SystemExit(f"Fehler beim Abrufen der Netzwerkadressen mit ip: {error}") from None
+    except ValueError:
+        raise SystemExit("Fehler: ip hat keine gültigen JSON-Daten geliefert.") from None
+
+    if not isinstance(interfaces, list):
+        raise SystemExit("Fehler: Die Ausgabe von ip enthält keine Schnittstellenliste.")
+
+    for interface in interfaces:
+        if isinstance(interface, dict):
+            names.extend(interface_hosts(interface))
+
     return list(dict.fromkeys(names))
 
 

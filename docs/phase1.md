@@ -34,8 +34,9 @@ Windows-Arbeitsbereich mit Python 3.12.14 der vorhandenen Codex-Laufzeit und GNU
 | tests/test_installer.py | 10 bestanden | Bash-Syntax der drei Shell-Dateien. Abgetrennter Vorprüfungsteil mit simuliertem Serverprofil, Rootstatus, Paketstand, freiem und belegtem Port, unzulässigen Parametern. Simulierte Git-Stände für Upgrade, Downgrade und unklare Reihenfolge. Abschlussmeldung mit und ohne LAN-Adresse sowie Abbruchmeldung und Fehlercode bei gescheiterter Kontoeinrichtung. Keine Systemänderungen. |
 | Inventory | 5 bestanden | Synthetische LVM-, md-, Swap-, Btrfs- und SMART-Fälle, Systemmarkierung, fehlende Werte und fehlende Linux-Messquellen. |
 | Local | 9 bestanden, 1 übersprungen | Nachrichtenprüfung, simulierte UID, Cache, CLI-JSON, verweigerte Passwortänderung, wiederholte Konto-Initialisierung, Passwortgrenzen, Wiederholung nach Tippfehlern, Abbruch ohne teilweise gespeicherte Konten und Handler mit Speicherstreams. Echte Peer-UID über Linux-Socket ausstehend. |
+| NetworkAddresses | 3 bestanden | Fehlende oder ungültige lokale Adressen, gültige IPv4- und IPv6-Adressen im selben Datensatz, Betrieb ohne LAN-Adresse und Fehler bei der Netzwerkabfrage. |
 | Browser | 12 bestanden | LAN-Links für IPv4 und IPv6. Direkte WSGI-Aufrufe ohne Netzwerk. ADMIN-/USER-Anmeldung, maskierte Gerätedaten, grafische Elemente, Rollen, Host, Origin, CSRF, falsches Passwort, Drosselung, Abmeldung, Ablauf, Widerruf nach Kontowechsel, Daemon-Ausfall. |
-| **Summe** | **44 bestanden, 1 übersprungen, 0 fehlgeschlagen** | Kein Nachweis einer vollständigen Ubuntu-Installation. |
+| **Summe** | **47 bestanden, 1 übersprungen, 0 fehlgeschlagen** | Kein Nachweis einer vollständigen Ubuntu-Installation. |
 
 Unverändertes install.sh --check lehnte die Windows-Umgebung erwartungsgemäß vor der Installation ab. Keine produktiven Zugangsdaten verwendet. Kein Dienst wurde auf dem Entwicklungsrechner eingerichtet. Die Tests des Webcodes prüfen HTML-Antworten, keine visuelle Browserdarstellung oder echte SSH-Verbindung.
 

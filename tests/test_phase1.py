@@ -240,6 +240,45 @@ class Local(unittest.TestCase):
             save.assert_not_called()
 
 
+class NetworkAddresses(unittest.TestCase):
+    """Feed synthetic ip output to the discovery code shared by Caddy and WSGI."""
+
+    def discover(self, interfaces):
+        output = json.dumps(interfaces).encode()
+        with (patch("https_config.socket.gethostname", return_value="artimes"),
+              patch("https_config.subprocess.check_output", return_value=output)):
+            return https_config.local_names()
+
+    def test_incomplete_entries_do_not_hide_lan_addresses(self):
+        # A peer belongs to another machine and must never become a login URL.
+        names = self.discover([
+            {"addr_info": [{"local": "192.168.1.50"}, {}, {"peer": "192.168.1.99"}]},
+            {"addr_info": [{"local": None}, {"local": "invalid"}, {"local": 1},
+                           {"local": "fd00::1", "tentative": True},
+                           {"local": "fd00::2", "dadfailed": True},
+                           {"local": "fd00::3"}, {"local": "192.168.1.50"}]},
+        ])
+        self.assertEqual(https_config.login_links(names, 8443), [
+            "https://192.168.1.50:8443/login", "https://[fd00::3]:8443/login"])
+        config = https_config.config(8443, names, "")
+        self.assertIn("https://192.168.1.50:8443", config)
+        self.assertIn("https://[fd00::3]:8443", config)
+        self.assertNotIn("192.168.1.99", config)
+
+    def test_no_usable_interface_keeps_local_health_check(self):
+        names = self.discover([{}, {"addr_info": None}, {"addr_info": [None, {}]}])
+        self.assertEqual(names, ["127.0.0.1", "[::1]", "localhost", "artimes"])
+        self.assertEqual(https_config.login_links(names, 8443), [])
+
+    def test_failed_query_is_reported(self):
+        # A broken command must not be mistaken for a disconnected cable.
+        with patch("https_config.subprocess.check_output", side_effect=FileNotFoundError("ip")):
+            with self.assertRaisesRegex(SystemExit, "Netzwerkadressen"):
+                https_config.local_names()
+        with self.assertRaisesRegex(SystemExit, "Schnittstellenliste"):
+            self.discover({})
+
+
 class Browser(unittest.TestCase):
     """Send requests directly to WSGI and carry session cookies between calls."""
 
