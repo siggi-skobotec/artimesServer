@@ -1,0 +1,73 @@
+# SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG)
+# SPDX-License-Identifier: GPL-3.0-or-later
+# See NOTICE for attribution and LICENSE for the license terms.
+"""Exercise the check-only path against synthetic OS and package observations."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+BASH = os.environ.get("TEST_BASH") or shutil.which("bash")
+SCRIPT = (ROOT / "install.sh").read_text(encoding="utf-8")
+CHECK = SCRIPT.split('if [[ $mode == --check ]]; then exit 0; fi')[0]
+# Truncate before installation, redirect absolute paths, and mock OS utilities.
+CHECK = (CHECK.replace("EUID", "TEST_UID")
+         .replace("[[ -r /etc/os-release ]]", "[[ -r install.sh ]]")
+         .replace("[[ -d /run/systemd/system ]]", "[[ -d tests ]]")
+         .replace("/opt/artimes", "tests/absent-base")
+         .replace("/etc/artimes", "tests/absent-conf")
+         .replace("/etc/systemd/system", "tests/absent-units")
+         .replace("/run/artimes", "tests/absent-run")
+         .replace("/usr/local/bin/artimesctl", "tests/absent-cli")
+         .replace("[[ -e .git ]]", "[[ -e tests/absent-git ]]"))
+MOCK = r"""
+dirname() { echo .; }
+grep() { [[ $TEST_OS == ubuntu ]]; }
+dpkg-query() { if [[ $3 == ubuntu-server && $TEST_OS == ubuntu ]]; then echo installed; fi; }
+systemctl() { return 1; }
+ss() { echo "$LISTENER"; }
+getent() { return 2; }
+sha256sum() { echo fixture; }
+cut() { echo fixture; }
+apt-get() { exit 99; }
+flock() { exit 99; }
+stat() { exit 99; }
+useradd() { exit 99; }
+cmp() { exit 99; }
+install() { exit 99; }
+id() { exit 99; }
+readlink() { exit 99; }
+"""
+
+
+@unittest.skipUnless(BASH, "Bash required")
+class Installer(unittest.TestCase):
+    def run_check(self, *args, uid="0", system="ubuntu", listener=""):
+        return subprocess.run([BASH, "--noprofile", "--norc", "-c", MOCK + CHECK, "install.sh", *args],
+                              cwd=ROOT, env=dict(os.environ, TEST_UID=uid, TEST_OS=system,
+                                                 LISTENER=listener), encoding="utf-8",
+                              errors="replace", timeout=15, capture_output=True)
+
+    def test_syntax(self):
+        for file in ("install.sh", "artimesctl", "tests/lab.sh"):
+            subprocess.run([BASH, "-n", file], cwd=ROOT, check=True)
+
+    def test_default_only_checks(self):
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("127.0.0.1:8443", result.stdout)
+        self.assertIn("Nachzuinstallieren", result.stdout)
+
+    def test_port(self):
+        result = self.run_check("--check", "--port", "9090")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("127.0.0.1:9090", result.stdout)
+        self.assertIn("belegt", self.run_check(listener="occupied").stderr)
+        self.assertNotEqual(self.run_check("--port", "0").returncode, 0)
+
+    def test_unsupported(self):
+        self.assertIn("Ubuntu Server", self.run_check(system="other").stderr)
+        self.assertIn("sudo", self.run_check(uid="1").stderr)
+        self.assertNotEqual(self.run_check("--install", "--check").returncode, 0)

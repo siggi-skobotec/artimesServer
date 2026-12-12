@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG)
+# SPDX-License-Identifier: GPL-3.0-or-later
+# See NOTICE for attribution and LICENSE for the license terms.
+exec /opt/artimes/current/.venv/bin/python -EsB /opt/artimes/current/cli.py "$@"

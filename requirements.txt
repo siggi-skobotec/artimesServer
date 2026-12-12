@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG)
+# SPDX-License-Identifier: GPL-3.0-or-later
+# See NOTICE for attribution and LICENSE for the license terms.
+bottle==0.13.5 --hash=sha256:34b4b21ca35a387d7870a5d05550620eb4eedc19210b8746040f809358f7ffa8
+waitress==3.0.2 --hash=sha256:c56d67fd6e87c2ee598b76abdd4e96cfad1f24cacdea5078d382b1f9d7b5ed2e

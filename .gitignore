@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG)
+# SPDX-License-Identifier: GPL-3.0-or-later
+# See NOTICE for attribution and LICENSE for the license terms.
+# Lokale Python-Umgebungen und Buildprodukte
+.venv*/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage*
+htmlcov/
+
+# Lokale Konfiguration, Schlüssel und Betriebszustand
+.env
+.env.*
+!.env.example
+*.local.*
+/local/
+/state/
+/releases/
+/secrets/
+/wheels/
+accounts.json
+.git-credentials
+.netrc
+.ssh/
+*.ppk
+*.jks
+*.kdbx
+*.ovpn
+*.p8
+*.sqlite-journal
+*.db-journal
+*.key
+*.pem
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+known_hosts
+*.log
+*.sqlite*
+*.db
+*.db-*
+
+# Arbeitsplatz
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

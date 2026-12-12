@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG)
+# SPDX-License-Identifier: GPL-3.0-or-later
+# See NOTICE for attribution and LICENSE for the license terms.
+[Unit]
+Description=ArtimesServer read-only inventory
+After=local-fs.target
+
+[Service]
+Type=simple
+User=root
+Group=artimes-web
+RuntimeDirectory=artimes
+RuntimeDirectoryMode=0750
+ExecStart=/opt/artimes/current/.venv/bin/python -EsB /opt/artimes/current/daemon.py
+Restart=on-failure
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+UMask=0007
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,295 @@
+# SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG)
+# SPDX-License-Identifier: GPL-3.0-or-later
+# See NOTICE for attribution and LICENSE for the license terms.
+"""Synthetic fixtures only. No listener, device, account or system changes."""
+import copy
+import io
+import json
+import os
+import socket
+import sys
+import threading
+from pathlib import Path
+import re
+import secrets
+import unittest
+from unittest.mock import patch
+from urllib.parse import urlencode
+from wsgiref.util import setup_testing_defaults
+
+import auth
+import cli
+import daemon
+import inventory as inv
+import web
+
+
+def fixture():
+    lv = dict(type="lvm", name="vg-root", kname="dm-0", size=800, fstype="ext4",
+              mountpoints=["/"], fssize=700, fsused=200, fsavail=450)
+    part = dict(name="vda1", kname="vda1", type="part", size=850,
+                fstype="LVM2_member", children=[lv])
+    disk = dict(name="vda", kname="vda", type="disk", path="/dev/vda", size=1000,
+                serial="ONLY-ADMIN", model="<script>bad()</script>", children=[part])
+    nodes = [disk, dict(type="loop", kname="loop0")]
+    for name in ("vdb", "vdc"):
+        nodes.append(dict(type="disk", name=name, kname=name, path="/dev/"+name, size=1200,
+                          fstype="btrfs", uuid="shared", fssize=2100, fsused=200,
+                          fsavail=1900, mountpoints=["/data"]))
+    disks, volumes = inv.classify(nodes, set(), lambda name: inv.health({}, 64 if name == "vdb" else -1))
+    return dict(host="testbox", disks=disks, volumes=volumes, issues=[], os="fixture",
+                kernel="test", arch="test", manufacturer=None, board=None, product=None,
+                cpu=None, ram=None, timestamp="test", root={"size": 700, "used": 200, "free": 450},
+                version="test", revision="fixture")
+
+
+class Inventory(unittest.TestCase):
+    def test_snapshot_without_linux_measurements(self):
+        from types import SimpleNamespace
+        root = SimpleNamespace(f_blocks=10, f_bavail=4, f_bfree=5, f_frsize=1024)
+        with (patch("inventory.probe", return_value=({}, -1)),
+              patch("inventory.read", return_value=""),
+              patch.object(inv.platform, "freedesktop_os_release", side_effect=OSError, create=True),
+              patch.object(inv.os, "statvfs", return_value=root, create=True)):
+            report = inv.snapshot()
+        self.assertIsNone(report["ram"])
+        self.assertIsNone(report["cpu"])
+        self.assertEqual(report["disks"], [])
+        self.assertGreaterEqual(len(report["issues"]), 2)
+        self.assertEqual(report["root"], {"size":10240, "free":4096, "used":5120})
+
+    def test_graph(self):
+        data = fixture()
+        self.assertEqual(len(data["disks"]), 3)
+        self.assertTrue(data["disks"][0]["system"])
+        self.assertFalse(data["disks"][1]["system"])
+        self.assertEqual(data["volumes"][1]["members"], ["vdb", "vdc"])
+        self.assertEqual(data["volumes"][1]["state"], "WARNING")
+        self.assertEqual(data["volumes"][1]["size"], 2100)
+
+    def test_health(self):
+        for info, code, expected in [
+            ({}, -1, "UNKNOWN"), ({}, 0, "UNKNOWN"),
+            ({"smart_status": {"passed": True}}, 0, "HEALTHY"),
+            ({"smart_status": {"passed": True}}, 2, "UNKNOWN"),
+            ({"smart_status": {"passed": False}}, 8, "FAILED"),
+            ({"nvme_smart_health_information_log": {"critical_warning": 1}}, 0, "CRITICAL"),
+            ({"nvme_smart_health_information_log": {"media_errors": 4}}, 0, "WARNING"),
+            ({"ata_smart_attributes":{"table":[{"id":197,"name":"pending","raw":{"value":1}}]}},0,"WARNING")
+        ]:
+            with self.subTest(state=expected):
+                self.assertEqual(inv.health(info, code)["state"], expected)
+        self.assertEqual(inv.health({}, -1, "0x0b 0x02")["state"], "CRITICAL")
+
+    def test_missing(self):
+        with patch("inventory.subprocess.run", side_effect=FileNotFoundError):
+            self.assertEqual(inv.probe("unavailable"), ({}, -1))
+        self.assertEqual(inv.classify([], set()), ([], []))
+        self.assertEqual(web.size(None), "Unbekannt")
+
+    def test_md_and_swap(self):
+        nodes = [dict(name=name, kname=name, type="disk", path="/dev/"+name,
+                      children=[dict(name="md0", kname="md0", type="raid1",
+                                     path="/dev/md0", size=512)]) for name in ("sda","sdb")]
+        disks, vols = inv.classify(nodes, {"/dev/md0"}, lambda _: inv.health({}, -1))
+        self.assertTrue(all(d["system"] for d in disks))
+        self.assertEqual(len(vols), 1)
+
+
+class Local(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "linux", "SO_PEERCRED requires Linux")
+    def test_linux_peer_and_message(self):
+        client, server = socket.socketpair()
+        with client, server:
+            self.assertEqual(daemon.peer_uid(server), os.getuid())
+            self.roundtrip(client, server, os.getuid())
+
+    def roundtrip(self, client, server, uid):
+        from types import SimpleNamespace
+        context = SimpleNamespace(web_uid=uid, cache=daemon.Cache())
+        with patch("daemon.snapshot", side_effect=fixture):
+            worker = threading.Thread(target=daemon.Handler, args=(server, None, context), daemon=True)
+            worker.start()
+            client.settimeout(4)
+            client.sendall(daemon.REQUEST)
+            with client.makefile("rb") as stream:
+                data = json.loads(stream.readline(daemon.LIMIT))
+            worker.join(timeout=4)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(data["status"]["host"], "testbox")
+
+    def test_handler_framing(self):
+        # Exercise the actual StreamRequestHandler against in-memory streams.
+        from types import SimpleNamespace
+        stream = io.BytesIO()
+        handler = object.__new__(daemon.Handler)
+        handler.request = None
+        handler.server = SimpleNamespace(web_uid=100, cache=daemon.Cache())
+        handler.wfile = stream
+        for request in (daemon.REQUEST, b"x"*256, b'{"op":"restart"}\n'):
+            stream.seek(0)
+            stream.truncate()
+            handler.rfile = io.BytesIO(request)
+            with patch("daemon.peer_uid", return_value=100), patch("daemon.snapshot", side_effect=fixture):
+                handler.handle()
+            self.assertEqual(json.loads(stream.getvalue()).get("ok", False), request == daemon.REQUEST)
+
+    def test_cli_json(self):
+        output = io.StringIO()
+        with (patch.object(cli.os, "geteuid", return_value=0, create=True),
+              patch("cli.sys.argv", ["artimesctl","status"]), patch("cli.status", side_effect=fixture),
+              patch("cli.sys.stdout", output)):
+            self.assertEqual(cli.main(), 0)
+        self.assertEqual(json.loads(output.getvalue())["host"], "testbox")
+
+    def test_cli_denies_unprivileged_reset(self):
+        with (patch.object(cli.os, "geteuid", return_value=500, create=True),
+              patch("cli.sys.argv", ["artimesctl","password","reset","admin"]),
+              patch("cli.sys.stderr", io.StringIO()), patch("auth.save") as save,
+              self.assertRaises(SystemExit)):
+            cli.main()
+        save.assert_not_called()
+
+    def test_only_status(self):
+        for uid in (0, 100):
+            self.assertTrue(daemon.answer(uid, 100, daemon.REQUEST, fixture)["ok"])
+        self.assertIn("error", daemon.answer(101, 100, daemon.REQUEST, self.fail))
+        for value in (b"", b"x"*2048, b'{"op":"delete"}\n', b'{"op":"status","op":"status"}\n',
+                      b'{"op":"status","args":[]}\n'):
+            self.assertIn("error", daemon.answer(0, 100, value, self.fail))
+
+    def test_cache(self):
+        cache = daemon.Cache()
+        with patch("daemon.snapshot", side_effect=fixture) as fetch:
+            cache.get()
+            cache.get()
+            self.assertEqual(fetch.call_count, 1)
+            cache.expires = 0
+            cache.get()
+            self.assertEqual(fetch.call_count, 2)
+
+    def test_repeated_init_does_not_replace_accounts(self):
+        with (patch.object(cli.os, "geteuid", return_value=0, create=True),
+              patch("cli.sys.argv", ["artimesctl","init"]),
+              patch("auth.ACCOUNTS") as path, patch("auth.accounts") as load,
+              patch("auth.save") as save, patch("cli.ask") as ask):
+            path.exists.return_value = True
+            self.assertEqual(cli.main(), 0)
+            load.assert_called_once()
+            save.assert_not_called()
+            ask.assert_not_called()
+
+    def test_short_password(self):
+        with self.assertRaises(ValueError):
+            auth.password_record(secrets.token_hex(4))
+
+
+class Browser(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.password = secrets.token_urlsafe(24)
+        cls.records = {role: auth.password_record(cls.password) for role in auth.ROLES}
+
+    def setUp(self):
+        self.data = copy.deepcopy(self.records)
+        mock = patch("auth.accounts", return_value=self.data)
+        self.addCleanup(mock.stop)
+        mock.start()
+        self.app = web.create_app(8443, fixture)
+        self.cookie = ""
+        self.origin = "http://127.0.0.1:8443"
+
+    def call(self, path, form=None, host="127.0.0.1:8443"):
+        env = {}
+        setup_testing_defaults(env)
+        env.update(PATH_INFO=path, HTTP_HOST=host, HTTP_COOKIE=self.cookie)
+        if form is not None:
+            payload = urlencode(form).encode()
+            env.update(REQUEST_METHOD="POST", CONTENT_TYPE="application/x-www-form-urlencoded",
+                       CONTENT_LENGTH=str(len(payload)), HTTP_ORIGIN=self.origin)
+            env["wsgi.input"] = io.BytesIO(payload)
+
+        def start(status, headers, exc_info=None):
+            self.code = int(status[:3])
+            self.headers = {k.lower(): v for k,v in headers}
+            if "set-cookie" in self.headers:
+                self.cookie = self.headers["set-cookie"].split(";")[0]
+        self.body = b"".join(self.app(env, start)).decode()
+        self.assertNotEqual(self.code, 500, env["wsgi.errors"].getvalue())
+        return self.code
+
+    def token(self):
+        return re.search(r'name="csrf" value="([^"]+)"', self.body)[1]
+
+    def login(self, role):
+        self.assertEqual(self.call("/login"), 200)
+        old = self.cookie
+        self.assertIn("HttpOnly", self.headers["set-cookie"])
+        self.assertEqual(self.call("/login", dict(name=role, password=self.password, csrf=self.token())), 303)
+        self.assertNotEqual(old, self.cookie)
+        self.assertEqual(self.call("/"), 200)
+
+    def test_user(self):
+        self.assertIn(self.call("/"), (302,303))
+        self.login("user")
+        self.assertNotIn("ONLY-ADMIN", self.body)
+        self.assertNotIn("testbox", self.body)
+        self.assertEqual(self.call("/admin"), 403)
+
+    def test_admin(self):
+        self.login("admin")
+        self.assertEqual(self.call("/admin"), 200)
+        for word in ("SYSTEM", "WARNING", "UNKNOWN", "ONLY-ADMIN", "vda1", "shared", "<progress", "<details"):
+            self.assertIn(word, self.body)
+        self.assertNotIn("<script>", self.body)
+        self.assertEqual(self.headers["cache-control"], "no-store")
+        self.assertNotIn(self.password, self.body)
+        self.assertIn("<rect", self.body)
+
+    def test_logout(self):
+        self.login("user")
+        old, token = self.cookie, self.token()
+        self.assertEqual(self.call("/logout", {"csrf":"bad"}), 403)
+        self.assertEqual(self.call("/logout", {"csrf":token}), 303)
+        self.cookie = old
+        self.assertIn(self.call("/"), (302,303))
+
+    def test_unavailable(self):
+        def offline():
+            raise ConnectionRefusedError()
+        self.app = web.create_app(8443, offline)
+        self.call("/login")
+        self.call("/login", dict(name="user", password=self.password, csrf=self.token()))
+        self.assertEqual(self.call("/"), 503)
+        self.assertIn("nicht verfügbar", self.body)
+
+    def test_host_origin_csrf(self):
+        self.assertEqual(self.call("/login", host="untrusted.invalid"), 400)
+        self.call("/login")
+        token = self.token()
+        self.assertEqual(self.call("/login", {"csrf":"bad"}), 403)
+        self.origin = "https://untrusted.invalid"
+        self.assertEqual(self.call("/login", {"csrf":token}), 403)
+
+    def test_reset_revokes_session(self):
+        self.login("admin")
+        self.data["admin"] = self.data["user"]
+        self.assertIn(self.call("/admin"), (302,303))
+
+    def test_bad_password(self):
+        self.call("/login")
+        self.assertEqual(self.call("/login", dict(name="admin", password="", csrf=self.token())), 401)
+        self.assertNotIn("ONLY-ADMIN", self.body)
+
+    def test_expired_session(self):
+        self.login("user")
+        with patch("web.time.monotonic", return_value=10**14):
+            self.assertIn(self.call("/"), (302, 303))
+
+    def test_throttle(self):
+        self.call("/login")
+        form = dict(name="user", password="", csrf=self.token())
+        with patch("auth.verify", return_value=False):
+            for attempt in range(8):
+                self.assertEqual(self.call("/login", form), 401)
+            self.assertEqual(self.call("/login", form), 429)
