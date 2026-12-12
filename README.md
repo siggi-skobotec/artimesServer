@@ -32,7 +32,10 @@ cd artimesServer
 sudo bash install.sh --check && sudo bash install.sh --install
 ```
 
-Lege während der Installation je ein Passwort für `admin` und `user` fest (15–256 Zeichen).
+Lege für beide Webkonten je ein Passwort mit 10 bis 256 Zeichen fest. Die Eingabe bleibt unsichtbar. Dein Ubuntu-Passwort bleibt unverändert.
+
+- `admin` sieht alle Systemdetails einschließlich der Seriennummern der Laufwerke.
+- `user` sieht eine Übersicht zu Speicherplatz und Laufwerkszustand.
 
 ### 3. Weboberfläche öffnen
 

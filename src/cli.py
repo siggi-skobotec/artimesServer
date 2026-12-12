@@ -15,13 +15,59 @@ from daemon import status
 
 
 def ask(role: str) -> dict:
-    """Abort if the terminal cannot hide input. Only return the derived record."""
+    """Retry input mistakes for this role only. Never echo a password."""
+    # Explain the role before both initial setup and a later password reset.
+    # Keep these messages on stderr alongside the hidden terminal prompts.
+    print(f"\n--- Webkonto {role} ---", file=sys.stderr)
+    if role == "admin":
+        print("Mit diesem Passwort meldest du dich im Browser als admin an.", file=sys.stderr)
+        print("Du siehst alle Systemdetails, auch Seriennummern und Laufwerksdaten.", file=sys.stderr)
+        print("Das Passwort gilt nur für ArtimesServer. Dein Ubuntu-Passwort bleibt unverändert.",
+              file=sys.stderr)
+    else:
+        print("Mit diesem Passwort meldest du dich im Browser als user an.", file=sys.stderr)
+        print("Du siehst eine Übersicht zu Speicherplatz und Laufwerkszustand.", file=sys.stderr)
+
+    print("Die Eingabe bleibt unsichtbar.\n", file=sys.stderr)
+
+    limits = f"{auth.MIN_PASSWORD_LENGTH}–{auth.MAX_PASSWORD_LENGTH} Zeichen"
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
-        first = getpass.getpass(f"Neues Passwort für {role} (15–256 Zeichen): ")
-        if first != getpass.getpass("Wiederholung: "):
-            raise ValueError("Eingaben stimmen nicht überein")
-        return auth.password_record(first)
+        while True:
+            first = getpass.getpass(f"Neues Passwort für {role} ({limits}): ")
+            try:
+                auth.check_password_length(first)
+            except ValueError as error:
+                print(f"Fehler bei {role}: {error}", file=sys.stderr)
+                continue
+
+            if first != getpass.getpass(f"Passwort für {role} wiederholen: "):
+                print(f"Die Passwörter für {role} stimmen nicht überein. Bitte erneut eingeben.",
+                      file=sys.stderr)
+                continue
+
+            # A hashing failure cannot be corrected by typing the password again.
+            try:
+                return auth.password_record(first)
+            except (ValueError, MemoryError):
+                sys.exit(f"Fehler: Passwort für {role} konnte nicht mit scrypt verarbeitet werden.")
+
+
+def initialize_accounts() -> None:
+    """Save both accounts together, only after both passwords are confirmed."""
+    if auth.ACCOUNTS.exists():
+        auth.accounts()
+        print("Webkonten geprüft. Die bisherigen Passwörter bleiben gültig.", file=sys.stderr)
+        return
+
+    print("Lege je ein Passwort für admin und user fest.", file=sys.stderr)
+    print("Beide Konten haben derzeit nur Lesezugriff.", file=sys.stderr)
+    records = {}
+    for role in auth.ROLES:
+        records[role] = ask(role)
+
+    auth.save(records)
+    print("\nWebkonten admin und user gespeichert.", file=sys.stderr)
 
 
 def main() -> int:
@@ -41,10 +87,7 @@ def main() -> int:
 
     elif args.command == "init":
         # Upgrades validate existing accounts without prompting for passwords.
-        if auth.ACCOUNTS.exists():
-            auth.accounts()
-        else:
-            auth.save({role: ask(role) for role in auth.ROLES})
+        initialize_accounts()
 
     elif args.command == "password":
         if len(args.arguments) != 2:
@@ -69,8 +112,24 @@ def main() -> int:
     return 0
 
 
-if __name__ == "__main__":
+def run() -> int:
+    """Describe terminal and storage errors without displaying sensitive input."""
     try:
-        sys.exit(main())
-    except (OSError, EOFError, ValueError, TypeError, getpass.GetPassWarning):
-        sys.exit("ArtimesServer: Zugriff, Dienstzustand, Passwortlänge oder Kontendatei prüfen.")
+        return main()
+    except KeyboardInterrupt:
+        sys.exit("\nArtimesServer: Vorgang mit Strg+C abgebrochen.")
+    except EOFError:
+        sys.exit("\nFehler: Passworteingabe vorzeitig beendet. Bitte im Terminal erneut starten.")
+    except getpass.GetPassWarning:
+        sys.exit("Fehler: Verdeckte Passworteingabe fehlt. Bitte ein interaktives Terminal verwenden.")
+    except OSError as error:
+        location = f" ({error.filename})" if error.filename else ""
+        sys.exit(f"ArtimesServer: {error.strerror or type(error).__name__}{location}")
+    except (ValueError, TypeError):
+        if sys.argv[1:2] == ["status"]:
+            sys.exit("Fehler: Ungültige Antwort vom Inventardienst artimes-rctrl.")
+        sys.exit(f"Fehler: Ungültige Kontodatei {auth.ACCOUNTS}. Bitte die Sicherung prüfen.")
+
+
+if __name__ == "__main__":
+    sys.exit(run())

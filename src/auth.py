@@ -13,6 +13,8 @@ import tempfile
 
 ACCOUNTS = Path("/etc/artimes/accounts.json")
 ROLES = ("admin", "user")
+MIN_PASSWORD_LENGTH = 10
+MAX_PASSWORD_LENGTH = 256
 
 
 def derive(password: str, salt: str) -> str:
@@ -21,10 +23,17 @@ def derive(password: str, salt: str) -> str:
                           r=8, p=3, maxmem=64*1024*1024, dklen=32).hex()
 
 
+def check_password_length(password: str) -> None:
+    """Share the same limits between interactive prompts and record creation."""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise ValueError(f"Passwort zu kurz. Mindestens {MIN_PASSWORD_LENGTH} Zeichen eingeben.")
+    if len(password) > MAX_PASSWORD_LENGTH:
+        raise ValueError(f"Passwort zu lang. Höchstens {MAX_PASSWORD_LENGTH} Zeichen eingeben.")
+
+
 def password_record(password: str) -> dict:
     """Generate a fresh salt on every reset to invalidate existing sessions."""
-    if not 15 <= len(password) <= 256:
-        raise ValueError("Passwort muss 15 bis 256 Zeichen haben.")
+    check_password_length(password)
     salt = secrets.token_hex(16)
     return {"salt": salt, "hash": derive(password, salt)}
 

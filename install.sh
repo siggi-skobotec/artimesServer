@@ -39,9 +39,44 @@ missing=()
 proxy_added=no
 
 
+heading() {
+    # Check the actual destination so redirected output and error logs stay
+    # readable. Separators and labels also work on monochrome terminals.
+    local title=$1
+    local style=${2:-36}
+    local line='------------------------------------------------------------'
+
+    printf '\n%s\n' "$line"
+    if [[ -t 1 && ${TERM:-dumb} != dumb && -z ${NO_COLOR:-} ]]; then
+        printf '\033[1;%sm%s\033[0m\n' "$style" "$title"
+    else
+        printf '%s\n' "$title"
+    fi
+    printf '%s\n\n' "$line"
+}
+
+
 fail() {
     printf 'Fehler: %s\n' "$*" >&2
     exit 1
+}
+
+
+report_failure() {
+    # Preserve the original error above this summary. Never print the failed
+    # command or its arguments, which may contain sensitive information.
+    local code=$1
+    if ((code == 0)); then
+        return
+    fi
+
+    {
+        heading "ARTIMESSERVER – INSTALLATION ABGEBROCHEN" 31
+        echo "Fehlgeschlagener Schritt: $step (Fehlercode $code)"
+        echo "Bitte die Fehlermeldung oben prüfen und die Ursache beheben."
+        echo "Danach erneut im Projektordner ausführen:"
+        echo "  sudo bash install.sh $mode"
+    } >&2
 }
 
 
@@ -574,11 +609,8 @@ prepare_runtime() {
         touch "$release/.ready"
     fi
 
-    # Existing accounts are validated, never reset. Check the proxy syntax
-    # before replacing the live units or switching the release pointer.
+    # Verify the runtime even when reusing an existing release.
     "$python" -I -c 'import bottle, waitress'
-    "$python" -EsB "$release/cli.py" init
-    "$python" -IB "$release/https_config.py" --check
 }
 
 
@@ -666,9 +698,7 @@ show_completion() {
         echo "Nach erfolgreicher Domainprüfung: https://$domain:$port/login"
     fi
 
-    echo
-    echo "ArtimesServer wurde erfolgreich installiert."
-    echo
+    heading "ArtimesServer wurde erfolgreich installiert." 32
     if [[ -z $links ]]; then
         # A local health check can succeed even without an active LAN adapter.
         echo "Keine LAN-Adresse gefunden. Prüfe die Netzwerkverbindung des Servers."
@@ -697,15 +727,51 @@ case "$mode" in
         ;;
 esac
 
+# Only installation modes need a recovery message. The EXIT trap also
+# catches unexpected failures from external commands under set -e.
+if [[ $mode == --install || $mode == --update ]]; then
+    step="Vorprüfung"
+    trap 'report_failure "$?"' EXIT
+    heading "[1/6] ArtimesServer – Voraussetzungen prüfen"
+else
+    heading "ArtimesServer – Vorprüfung ohne Installation"
+fi
+
 preflight
 if [[ $mode == --check ]]; then
     exit 0
 fi
 
+heading "[2/6] Ubuntu und Systempakete vorbereiten"
+step="Systempakete installieren"
 prepare_host
+
+step="Dienstkonto und Einstellungen vorbereiten"
 prepare_account
+
+heading "[3/6] ArtimesServer und Python-Pakete einrichten"
+step="Programmdateien bereitstellen"
 prepare_release
+
+step="Python-Umgebung einrichten"
 prepare_runtime
+
+# Keep interactive prompts separate from package manager output. On updates
+# the same command validates the existing accounts without changing them.
+heading "[4/6] Anmeldung an der Weboberfläche einrichten"
+step="Webkonten einrichten oder prüfen"
+"$python" -EsB "$release/cli.py" init
+
+heading "[5/6] HTTPS einrichten und Dienste starten"
+step="Caddy-Konfiguration prüfen"
+"$python" -IB "$release/https_config.py" --check
+
+step="Neue Version aktivieren und Dienste starten"
 activate_release
+
+heading "[6/6] Dienste und HTTPS-Anmeldung prüfen"
+step="Dienste und HTTPS-Anmeldung prüfen"
 verify_installation
+
+step="LAN-Adressen ermitteln"
 show_completion

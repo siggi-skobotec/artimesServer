@@ -14,6 +14,10 @@ sudo artimesctl status
 
 Optional bei der ersten Ausführung mit --install oder --check zusätzlich --port 8443 angeben. Serverprofil, Root-Rechte, lokale Quelle, Werkzeuge, Pakete, Port und Fremdbestand prüfen. Der Installer verwendet apt-get für fehlende Basispakete und Ubuntu-Python mit einer gemeinsamen venv je Stand. Erstinstallation benötigt Paketquellen und PyPI oder vorbereitete Pakete und passende Wheels im Unterordner wheels. Bottle liefert Routing und HTML-Templates, Waitress den WSGI-Server. Keine externe Managementdatenbank. Konfiguration und gesalzene scrypt-Hashes in /etc/artimes getrennt vom Programm unter /opt/artimes. Beide lokalen Passwörter am Terminal ohne Echo festlegen. Kein Standardpasswort.
 
+Für `admin` und `user` gelten jeweils 10 bis 256 Zeichen. Bei falscher Länge oder abweichender Wiederholung fragt der Installer nur das betroffene Passwort erneut ab. Erst wenn beide Passwörter bestätigt sind, speichert er die Konten gemeinsam.
+
+Bei einem Abbruch während der Ersteinrichtung die angezeigte Ursache beheben und im Projektordner `sudo bash install.sh --install` erneut ausführen. Bereits gespeicherte Konten bleiben erhalten.
+
 ## Zugriff
 
 Öffne eine vom Installer angezeigte Adresse im Browser, etwa `https://192.168.1.50:8443`. Für IPv6 die Adresse in eckige Klammern setzen. Caddy nimmt HTTPS auf allen Schnittstellen entgegen. Es gibt keine Quellnetzbeschränkung in ArtimesServer. Router und Firewall einschließlich IPv6 bleiben in der Verantwortung des Betreibers. Eine fehlende IPv4-Portweiterleitung schließt eine direkte Erreichbarkeit über IPv6 nicht aus.

@@ -73,6 +73,33 @@ class Installer(unittest.TestCase):
         self.assertIn("HTTPS auf allen Netzwerkschnittstellen, TCP 8443", result.stdout)
         self.assertIn("Nachzuinstallieren", result.stdout)
         self.assertNotIn("erfolgreich installiert", result.stdout)
+        self.assertIn("Vorprüfung ohne Installation", result.stdout)
+        self.assertNotIn("[1/6]", result.stdout)
+        self.assertNotIn("\x1b", result.stdout)
+
+    def test_failed_account_setup(self):
+        # Use the actual EXIT trap with a simulated account failure. The
+        # installation workflow is cut off before any host changes can run.
+        definitions, marker, workflow = CHECK.partition('\nparse_arguments "$@"')
+        self.assertTrue(marker)
+        scenario = """
+preflight() { return 0; }
+dirname() { echo .; }
+"""
+        failure = """
+step="Webkonten einrichten oder prüfen"
+exit 7
+"""
+        result = subprocess.run(
+            [BASH, "--noprofile", "--norc", "-s", "--", "--install"],
+            input=definitions + scenario + '\nparse_arguments "$@"' + workflow + failure,
+            cwd=ROOT, timeout=15, encoding="utf-8", capture_output=True)
+        self.assertEqual(result.returncode, 7)
+        self.assertIn("INSTALLATION ABGEBROCHEN", result.stderr)
+        self.assertIn("Webkonten", result.stderr)
+        self.assertNotIn("\x1b", result.stderr)
+        self.assertIn("sudo bash install.sh --install", result.stderr)
+        self.assertNotIn("erfolgreich installiert", result.stdout)
 
     def test_completion(self):
         # Exercise only the final message. Supply the domain and login links
@@ -94,6 +121,7 @@ show_completion
                 env=dict(os.environ, LINK=address), encoding="utf-8",
                 capture_output=True, check=True)
             self.assertIn("erfolgreich installiert", result.stdout)
+            self.assertNotIn("\x1b", result.stdout)
             if address:
                 self.assertIn("Browser", result.stdout)
                 self.assertTrue(result.stdout.rstrip().endswith(link))

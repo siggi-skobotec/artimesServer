@@ -187,9 +187,57 @@ class Local(unittest.TestCase):
             save.assert_not_called()
             ask.assert_not_called()
 
-    def test_short_password(self):
-        with self.assertRaises(ValueError):
-            auth.password_record(secrets.token_hex(4))
+    def test_password_limits(self):
+        # Check both inclusive boundaries as well as the first invalid lengths.
+        with self.assertRaisesRegex(ValueError, "zu kurz"):
+            auth.password_record(secrets.token_hex(5)[:9])
+        with self.assertRaisesRegex(ValueError, "zu lang"):
+            auth.password_record(secrets.token_hex(129)[:257])
+        for length in (10, 256):
+            password = secrets.token_hex(length // 2)
+            record = auth.password_record(password)
+            self.assertTrue(auth.verify({"user": record}, "user", password))
+
+    def test_retry_only_current_account(self):
+        # The short input must not trigger a confirmation prompt. A later
+        # mismatch for user must not discard the accepted admin password.
+        admin = secrets.token_hex(5)
+        user = secrets.token_hex(5)
+        answers = [admin[:9], admin, admin, user, user + "x", user, user]
+        with (patch("auth.ACCOUNTS") as path, patch("auth.save") as save,
+              patch("cli.getpass.getpass", side_effect=answers) as prompt,
+              patch("cli.sys.stderr", io.StringIO()) as output):
+            path.exists.return_value = False
+            cli.initialize_accounts()
+
+        self.assertEqual(prompt.call_count, len(answers))
+        save.assert_called_once()
+        records = save.call_args.args[0]
+        self.assertTrue(auth.verify(records, "admin", admin))
+        self.assertTrue(auth.verify(records, "user", user))
+        self.assertIn("Browser als admin", output.getvalue())
+        self.assertIn("Seriennummern", output.getvalue())
+        self.assertIn("Ubuntu", output.getvalue())
+        self.assertIn("nur Lesezugriff", output.getvalue())
+        self.assertIn("Browser als user", output.getvalue())
+        self.assertIn("Speicherplatz und Laufwerkszustand", output.getvalue())
+        self.assertEqual(output.getvalue().count("--- Webkonto user ---"), 1)
+        self.assertIn("Mindestens 10 Zeichen", output.getvalue())
+        self.assertIn("für user stimmen nicht überein", output.getvalue())
+        self.assertNotIn(admin, output.getvalue())
+        self.assertNotIn(user, output.getvalue())
+
+    def test_interrupted_setup_saves_neither_account(self):
+        password = secrets.token_hex(5)
+        with (patch.object(cli.os, "geteuid", return_value=0, create=True),
+              patch("cli.sys.argv", ["artimesctl", "init"]),
+              patch("auth.ACCOUNTS") as path, patch("auth.save") as save,
+              patch("cli.sys.stderr", io.StringIO()),
+              patch("cli.getpass.getpass", side_effect=[password, password, EOFError()])):
+            path.exists.return_value = False
+            with self.assertRaisesRegex(SystemExit, "Passworteingabe vorzeitig beendet"):
+                cli.run()
+            save.assert_not_called()
 
 
 class Browser(unittest.TestCase):
