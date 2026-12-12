@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # See NOTICE for attribution and LICENSE for the license terms.
 """Read-only inventory. Missing observations remain unknown."""
+
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ COLUMNS = ("NAME,KNAME,PATH,TYPE,SIZE,MODEL,VENDOR,SERIAL,WWN,TRAN,FSTYPE,"
 
 
 def read(path: str | Path) -> str:
+    """Treat unavailable kernel attributes as missing measurements."""
     try:
         return Path(path).read_text(errors="replace").strip("\0 \n")
     except OSError:
@@ -24,6 +26,7 @@ def read(path: str | Path) -> str:
 
 
 def probe(*args: str) -> tuple[dict, int]:
+    """Collect JSON and the exit code separately because SMART returns a bit mask."""
     try:
         result = subprocess.run(args, timeout=4, capture_output=True, check=False,
                                 env={"LC_ALL": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"})
@@ -36,6 +39,7 @@ def probe(*args: str) -> tuple[dict, int]:
 
 
 def health(data: dict, code: int, life: str = "", eol: str = "") -> dict:
+    """Combine device-specific evidence without treating missing data as success."""
     nvme = data.get("nvme_smart_health_information_log") or {}
     passed = (data.get("smart_status") or {}).get("passed")
     temp = (data.get("temperature") or {}).get("current", nvme.get("temperature"))
@@ -64,6 +68,7 @@ def health(data: dict, code: int, life: str = "", eol: str = "") -> dict:
 
 
 def inspect_disk(name: str) -> dict:
+    """Read health information for one kernel device without changing its settings."""
     if not re.fullmatch(r"[a-zA-Z0-9_.-]+", name):
         return health({}, -1)
     data, code = probe("/usr/sbin/smartctl", "-a", "-j", "/dev/" + name)
@@ -72,16 +77,26 @@ def inspect_disk(name: str) -> dict:
 
 
 def walk(node: dict):
+    """Visit the entire device tree, including nested logical volumes."""
     yield node
     for child in node.get("children", []):
         yield from walk(child)
 
 
 def mounts(node: dict) -> list:
+    """Normalize mount information before checking system paths or rendering rows."""
     return [p for p in node.get("mountpoints") or [] if p]
 
 
+# A volume containing any of these paths protects all its backing devices.
+SYSTEM_PATHS = {
+    "/", "/boot", "/boot/efi", "/efi", "/usr", "/var", "/opt", "/etc",
+    "/opt/artimes", "/var/lib", "/var/lib/artimes", "[SWAP]",
+}
+
+
 def classify(nodes: list, swaps: set, inspect=inspect_disk) -> tuple[list, list]:
+    """Track shared volumes by identity so every backing system disk is marked."""
     disks = []
     volumes = {}
     system_ids = set()
@@ -97,15 +112,16 @@ def classify(nodes: list, swaps: set, inspect=inspect_disk) -> tuple[list, list]
             for field in ("size", "fssize", "fsused", "fsavail", "start"):
                 if isinstance(node.get(field), str):
                     node[field] = int(node[field]) if node[field].isdigit() else None
-            if (node.get("path") in swaps or any(
-                p in ("/", "/boot", "/boot/efi", "/efi", "/usr", "/var", "/opt",
-                      "/etc", "/opt/artimes", "/var/lib", "/var/lib/artimes", "[SWAP]")
-                for p in mounts(node)
-            )):
+            # Swap may be listed only in /proc/swaps. Check it independently.
+            is_swap = node.get("path") in swaps
+            system_mount = any(path in SYSTEM_PATHS for path in mounts(node))
+            if is_swap or system_mount:
                 disk["system"] = True
                 system_ids.add(key)
             fs = node.get("fstype")
-            if fs in ("btrfs", "linux_raid_member", "zfs_member", "LVM2_member") or node["type"] not in ("disk", "part"):
+            pooled = fs in ("btrfs", "linux_raid_member", "zfs_member", "LVM2_member")
+            logical = node["type"] not in ("disk", "part")
+            if pooled or logical:
                 if fs == "LVM2_member" and node.get("children"):
                     continue  # LVs are reported by lsblk as children.
                 if fs == "linux_raid_member" and node.get("children"):
@@ -123,12 +139,16 @@ def classify(nodes: list, swaps: set, inspect=inspect_disk) -> tuple[list, list]
                     vol.update(size=node["fssize"], used=node.get("fsused"), free=node.get("fsavail"))
                 elif node["type"] not in ("disk", "part") and vol["size"] is None:
                     vol["size"] = node.get("size")
+
+    # A later member can reveal a system mount shared with an earlier disk.
     for disk in disks:
         if any((n.get("uuid") or n.get("kname")) in system_ids for n in walk(disk)):
             disk["system"] = True
         disk["pools"] = [v["name"] for v in volumes.values() if disk["name"] in v["members"]]
         disk["alias"] = None
         disk["registered"] = None
+
+    # Report the worst member state, including incomplete health data.
     priority = ["HEALTHY", "UNKNOWN", "WARNING", "CRITICAL", "FAILED"]
     for vol in volumes.values():
         vol["state"] = max((d["health"]["state"] for d in disks if d["name"] in vol["members"]),
@@ -137,6 +157,7 @@ def classify(nodes: list, swaps: set, inspect=inspect_disk) -> tuple[list, list]
 
 
 def snapshot() -> dict:
+    """Combine device observations with host data and report gaps explicitly."""
     raw, result = probe("/usr/bin/lsblk", "--json", "--bytes", "--tree", "--output", COLUMNS)
     swaps = {line.split()[0] for line in read("/proc/swaps").splitlines()[1:] if line.strip()}
     disks, volumes = classify(raw.get("blockdevices", []), swaps)

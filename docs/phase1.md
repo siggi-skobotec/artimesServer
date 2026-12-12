@@ -1,6 +1,6 @@
 # Phase 1 · Implementierungs- und Abnahmebericht
 
-**Stand 12.12.2026.** Der Prototyp liegt als Quellstand vor. Die lokalen Tests sind bestanden. Die praktische Abnahme auf Ubuntu Server 26.04.x steht aus. Keine Freigabe für Kundenbetrieb oder Änderungen am LincStation N1.
+**Stand 13.12.2026.** Der Prototyp liegt als Quellstand vor. Die lokalen Tests sind bestanden. Die praktische Abnahme auf Ubuntu Server 26.04.x steht aus. Keine Freigabe für Kundenbetrieb oder Änderungen am LincStation N1.
 
 ## Bestand und Änderungen
 
@@ -12,13 +12,13 @@ Ausgangsbestand waren 15 Dateien im Arbeitsbereich. In artimesServer befanden si
 | Installation | install.sh, src/requirements.txt, .gitattributes, .gitignore, systemd/artimes-rctrl.service, systemd/artimes-web.service |
 | Lokaler Dienst | src/daemon.py, src/inventory.py, src/artimesctl, src/cli.py |
 | Anmeldung und Browser | src/auth.py, src/web.py, src/dashboard.tpl, src/style.css |
-| Tests | tests/test_installer.py, tests/test_phase1.py, tests/lab.sh |
+| Tests | tests/test_deploy.py, tests/test_installer.py, tests/test_phase1.py, tests/lab.sh |
 
 ## Architektur und praktische Grenzen
 
 - Der [Installer](../install.sh) trennt Vorprüfung und Einrichtung. Der reguläre Start beider Dienste benötigt kein Internet. Ein bereits eingerichtetes Release wird bei gleicher Quelle wiederverwendet. Geänderte Installationsdateien sperren die Aktualisierung. Git-Abruf und Aktivierung sind getrennte, bewusste Aktionen. Ein Git-Stand ohne Repository wird als lokal gekennzeichnet.
 - Ein Python-Daemon ohne TCP-Listener, eine gemeinsame venv und ein unprivilegierter Webdienst. [Bottle 0.13.5](https://pypi.org/project/bottle/0.13.5/) übernimmt Routing und maskierte Templates. [Waitress 3.0.2](https://pypi.org/project/waitress/3.0.2/) stellt den WSGI-Server bereit. Beide Wheels sind in requirements.txt per SHA-256 festgelegt. Keine weiteren direkten Python-Laufzeitpakete. Standardbibliothek für scrypt, JSON, Socket, Prozesse und Tests. Zwei Konten benötigen derzeit keine SQL-Datenbank. Keine Jobs oder Scheduler.
-- Entwicklungszugang nur über verifiziertes SSH und HTTP auf 127.0.0.1. ADMIN und USER werden serverseitig getrennt. Sitzungen im Arbeitsspeicher laufen nach 30 Minuten ab. Neustart meldet ab. Ab acht Fehlversuchen pro Minute wird die Anmeldung vorübergehend global begrenzt. Auf gemeinsam genutzten Rechnern ist Loopback keine Isolation. [Caddy, öffentliche Domains und Joker.com](netz.md) sind ausschließlich geplant.
+- Seit 13.12.2026 direkter HTTPS-Zugang über Caddy. ADMIN und USER werden serverseitig getrennt. Sitzungen im Arbeitsspeicher laufen nach 30 Minuten ab. Neustart meldet ab. Ab acht Fehlversuchen pro Minute wird die Anmeldung vorübergehend global begrenzt. Die [optionale Domainprüfung](netz.md) ist konfiguriert, Joker.com bleibt geplant.
 - Der Daemon liest echte Daten aus Linux, lsblk und smartctl. Keine Testdaten im Betriebsweg. Inventar wird höchstens 30 Sekunden zwischengespeichert. Aktuelle Gerätekennungen sind Beobachtungen, keine Freigabe zum Schreiben. Überwachung läuft bei Abfragen, kein periodischer Hintergrundscan.
 - Systemzuordnung über Mounts, Swap und Gerätebaum einschließlich virtueller Ebenen. Unbekannte, inaktive oder unvollständige Verbünde, ZFS, Multipath, Swapdateien, Controller hinter USB-Brücken und Btrfs-Sonderfälle erfordern weitere Qualifizierung. Keine vollständige physische Zuordnung garantieren. Die Anzeige SYSTEM kennzeichnet erkannte Träger. Der Prototyp bietet grundsätzlich keine Datenträgeränderungen.
 - SMART-Status beruht auf auslesbaren Meldungen, Fehlerbits, NVMe- und eMMC-Werten. Keine Prognose oder pauschale Temperaturgrenze. Einzelne Abfragen können Laufwerke aufwecken. Viele langsame Geräte können das Socket-Zeitlimit überschreiten. Bei fehlenden Messwerten keine fiktiven Gesundheitsdaten. Registrierungsdatum und Anzeigename sind ohne spätere Geräteverwaltung nicht belegt.
@@ -30,13 +30,22 @@ Windows-Arbeitsbereich mit Python 3.12.14 der vorhandenen Codex-Laufzeit und GNU
 
 | Testgruppe | Ergebnis | Aussage |
 |---|---|---|
-| tests/test_installer.py | 4 bestanden | Bash-Syntax der drei Shell-Dateien. Abgetrennter Vorprüfungsteil mit simuliertem Serverprofil, Rootstatus, Paketstand, freiem und belegtem Port, unzulässigen Parametern. Kein Installationscode ausgeführt. |
+| tests/test_deploy.py | 8 bestanden | Temporäre Verzeichnisse für Vorschau, Ersetzen, Wiederholen, Löschen, Reparieren und Abbruch bei Konflikten. Dienstverwaltung simuliert, Unix-Dateirechte unter Windows ausgenommen. |
+| tests/test_installer.py | 8 bestanden | Bash-Syntax der drei Shell-Dateien. Abgetrennter Vorprüfungsteil mit simuliertem Serverprofil, Rootstatus, Paketstand, freiem und belegtem Port, unzulässigen Parametern. Simulierte Git-Stände für Upgrade, Downgrade und unklare Reihenfolge. Keine Systemänderungen. |
 | Inventory | 5 bestanden | Synthetische LVM-, md-, Swap-, Btrfs- und SMART-Fälle, Systemmarkierung, fehlende Werte und fehlende Linux-Messquellen. |
 | Local | 7 bestanden, 1 übersprungen | Nachrichtenprüfung, simulierte UID, Cache, CLI-JSON, verweigerte Passwortänderung, wiederholte Konto-Initialisierung, Passwortlänge und Handler mit Speicherstreams. Echte Peer-UID über Linux-Socket ausstehend. |
-| Browser | 9 bestanden | Direkte WSGI-Aufrufe ohne Netzwerk. ADMIN-/USER-Anmeldung, maskierte Gerätedaten, grafische Elemente, Rollen, Host, Origin, CSRF, falsches Passwort, Drosselung, Abmeldung, Ablauf, Widerruf nach Kontowechsel, Daemon-Ausfall. |
-| **Summe** | **25 bestanden, 1 übersprungen, 0 fehlgeschlagen** | Kein Nachweis einer vollständigen Ubuntu-Installation. |
+| Browser | 11 bestanden | Direkte WSGI-Aufrufe ohne Netzwerk. ADMIN-/USER-Anmeldung, maskierte Gerätedaten, grafische Elemente, Rollen, Host, Origin, CSRF, falsches Passwort, Drosselung, Abmeldung, Ablauf, Widerruf nach Kontowechsel, Daemon-Ausfall. |
+| **Summe** | **39 bestanden, 1 übersprungen, 0 fehlgeschlagen** | Kein Nachweis einer vollständigen Ubuntu-Installation. |
 
 Unverändertes install.sh --check lehnte die Windows-Umgebung erwartungsgemäß vor der Installation ab. Keine produktiven Zugangsdaten verwendet. Kein Dienst wurde auf dem Entwicklungsrechner eingerichtet. Die Tests des Webcodes prüfen HTML-Antworten, keine visuelle Browserdarstellung oder echte SSH-Verbindung.
+
+## Nachtrag zum HTTPS-Zugang · 13.12.2026
+
+src/https_config.py und systemd/artimes-caddy.conf ergänzen den Installationsumfang. Mit Caddy 2.6.2 unter Windows wurden die generierten Konfigurationen für lokale Namen, IPv4 und IPv6 sowie eine Beispieldomain auf zwei Ports über caddy adapt geprüft. Die Python-Tests prüfen unter anderem HTTPS-Weiterleitung zur Anmeldung, Hostprüfung, sichere Cookies und getrennte Aussteller. Keine echte Zertifikatsausstellung, kein öffentlicher Netzwerkzugriff und kein Start der Ubuntu-Dienste getestet. In der VM zusätzlich prüfen, dass ohne Domain nur der Managementport lauscht, die lokale Anmeldung während der Domainprüfung erhalten bleibt und die Firewall beide IP-Familien wie vorgesehen schützt.
+
+## Nachtrag zum Updateverfahren · 13.12.2026
+
+`src/deploy.py` vergleicht die verwalteten Dateien mit den Prüfsummen des aktiven Releases. Auf einer isolierten Ubuntu-VM zusätzlich den Wechsel vom älteren Webdienst zu Caddy prüfen. Vorher Konten und Port lokal vergleichen und die Firewall prüfen. Bei einer geänderten Unit muss die Vorprüfung den Pfad melden und abbrechen. Nach Wiederherstellung der Originaldatei das Update erneut ausführen. Beim nächsten unveränderten Durchlauf dürfen keine weiteren Ersetzungen oder Löschungen anstehen.
 
 ## Abnahme auf der noch bereitzustellenden VM
 
@@ -45,7 +54,7 @@ Unverändertes install.sh --check lehnte die Windows-Umgebung erwartungsgemäß 
 | Nicht verändernde Vorprüfung | Bash-Tests mit simulierten Beobachtungen | Vorher-nachher-Vergleich realer Systemzustände, Server-Minimalprofil und Paketverfügbarkeit |
 | Lokale Installation, venv und Dienststart | Quelltext und Syntax geprüft | Realer apt-/venv-Lauf, Rechte, Dateibesitz, Units und Startverhalten |
 | Lokale Kommunikation und artimesctl | JSON und Handler getrennt geprüft | Linux-Socket, Peer-UID, Dateirechte und CLI gegen Dienst |
-| Abgesicherter Webzugang | Rollen und Sessions über WSGI geprüft | Waitress, nur Loopback, verifizierter Tunnel, echte Anmeldung und Passwortreset |
+| Abgesicherter Webzugang | Rollen und Sessions über WSGI geprüft | Caddy, Unix-Socket, Zertifikatskette, echte Anmeldung und Passwortreset |
 | Inventar und Speicherbelegung | Parser, Status und HTML mit Testdaten geprüft | Hardware, SMART, Systemträger, Kapazitätsvergleich und grafische Darstellung am Gerät |
 | Keine destruktiven Aufträge | Nur kanonische Statusanfrage angenommen | Negativtest am aktiven Unix-Socket |
 | Wiederinstallation und Offline-Betrieb | Kontenerhalt isoliert geprüft | Konfigurationsvergleich, Offline-Zweitlauf, Neustart und Ausfall der Produktivplatten |
@@ -62,10 +71,10 @@ Eine frische, ausdrücklich freigegebene Ubuntu-Server-26.04.x-VM mit separater 
 sudo bash tests/lab.sh baseline
 ```
 
-3. Vergleichsprüfsumme nur lokal aufbewahren. ADMIN und USER im Browser über den Tunnel prüfen, Status gegen lsblk, findmnt und verfügbare SMART-Ausgaben vergleichen. Browser, Fehlermeldungen, ausgeloggte und unberechtigte Direktaufrufe prüfen.
-4. Bei unveränderter Quelle ohne Internet die Installation wiederholen. Danach und nach einem kontrollierten VM-Neustart jeweils sudo bash tests/lab.sh verify ausführen. Die Prüfung kontrolliert aktive und aktivierte Units, Prozessidentitäten, Loopback-Listener, Socket, CLI, Login-Schranke und unveränderte Konten-/Portdateien.
+3. Vergleichsprüfsumme nur lokal aufbewahren. ADMIN und USER im Browser über HTTPS prüfen, Status gegen lsblk, findmnt und verfügbare SMART-Ausgaben vergleichen. Browser, Fehlermeldungen, ausgeloggte und unberechtigte Direktaufrufe prüfen.
+4. Bei unveränderter Quelle ohne Internet die Installation wiederholen. Danach und nach einem kontrollierten VM-Neustart jeweils sudo bash tests/lab.sh verify ausführen. Die Prüfung kontrolliert aktive und aktivierte Units, Prozessidentitäten, Caddy-Listener, Socket, CLI, Login-Schranke und unveränderte Konten-/Portdateien.
 5. Webausfall und Daemon-Ausfall in der VM getrennt prüfen. Neustart ohne Zusatzplatten, Passwortreset mit alter Sitzung, Ausfall der Paketquelle und manuelle Wiederherstellung testen. Keine Pooländerungen vornehmen.
 
 ## Entscheidungen vor späteren Phasen
 
-Server-Minimalprofil gegen reale Paketauswahl prüfen. Die strikte Prüfung der Metapakete kann angepasste Serverinstallationen ablehnen. Freigabe der nächsten Phase erst nach praktischer Abnahme. Für spätere Arbeiten bleiben die unabhängige Autorisierung kritischer Vorgänge, DDNS-Rechte je Kunde, Zertifikatsvalidierung, Geräteidentität, DUP-Tests und Reserven, Warnschwellen, Backupziele und signierte Releases offen. Vorerst SSH-Tunnel, JSON-Konten und direkte Systemwerkzeuge beibehalten. Zusätzliche Infrastruktur erst bei nachgewiesenem Bedarf vorsehen.
+Server-Minimalprofil gegen reale Paketauswahl prüfen. Die strikte Prüfung der Metapakete kann angepasste Serverinstallationen ablehnen. Freigabe der nächsten Phase erst nach praktischer Abnahme. Für spätere Arbeiten bleiben die unabhängige Autorisierung kritischer Vorgänge, DDNS-Rechte je Kunde, Zertifikatsvalidierung, Geräteidentität, DUP-Tests und Reserven, Warnschwellen, Backupziele und signierte Releases offen. Vorerst Caddy, JSON-Konten und direkte Systemwerkzeuge beibehalten. Zusätzliche Infrastruktur erst bei nachgewiesenem Bedarf vorsehen.

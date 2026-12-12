@@ -22,11 +22,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import auth
 import cli
 import daemon
+import https_config
 import inventory as inv
 import web
 
 
 def fixture():
+    """Build fresh synthetic devices because classification annotates them in place."""
     lv = dict(type="lvm", name="vg-root", kname="dm-0", size=800, fstype="ext4",
               mountpoints=["/"], fssize=700, fsused=200, fsavail=450)
     part = dict(name="vda1", kname="vda1", type="part", size=850,
@@ -46,6 +48,8 @@ def fixture():
 
 
 class Inventory(unittest.TestCase):
+    """Check physical disks, shared volumes and unknown measurements independently."""
+
     def test_snapshot_without_linux_measurements(self):
         from types import SimpleNamespace
         root = SimpleNamespace(f_blocks=10, f_bavail=4, f_bfree=5, f_frsize=1024)
@@ -99,6 +103,8 @@ class Inventory(unittest.TestCase):
 
 
 class Local(unittest.TestCase):
+    """Exercise the local protocol and account commands without running a service."""
+
     @unittest.skipUnless(sys.platform == "linux", "SO_PEERCRED requires Linux")
     def test_linux_peer_and_message(self):
         client, server = socket.socketpair()
@@ -187,6 +193,8 @@ class Local(unittest.TestCase):
 
 
 class Browser(unittest.TestCase):
+    """Send requests directly to WSGI and carry session cookies between calls."""
+
     @classmethod
     def setUpClass(cls):
         cls.password = secrets.token_urlsafe(24)
@@ -199,11 +207,12 @@ class Browser(unittest.TestCase):
         mock.start()
         self.app = web.create_app(8443, fixture)
         self.cookie = ""
-        self.origin = "http://127.0.0.1:8443"
+        self.origin = "https://127.0.0.1:8443"
 
-    def call(self, path, form=None, host="127.0.0.1:8443"):
+    def call(self, path, form=None, host="127.0.0.1:8443", scheme="https"):
         env = {}
         setup_testing_defaults(env)
+        env["wsgi.url_scheme"] = scheme
         env.update(PATH_INFO=path, HTTP_HOST=host, HTTP_COOKIE=self.cookie)
         if form is not None:
             payload = urlencode(form).encode()
@@ -211,6 +220,7 @@ class Browser(unittest.TestCase):
                        CONTENT_LENGTH=str(len(payload)), HTTP_ORIGIN=self.origin)
             env["wsgi.input"] = io.BytesIO(payload)
 
+        # Capture the WSGI response just as an HTTP server would.
         def start(status, headers, exc_info=None):
             self.code = int(status[:3])
             self.headers = {k.lower(): v for k,v in headers}
@@ -227,6 +237,8 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.call("/login"), 200)
         old = self.cookie
         self.assertIn("HttpOnly", self.headers["set-cookie"])
+        self.assertIn("Secure", self.headers["set-cookie"])
+        self.assertIn("__Host-artimes=", self.headers["set-cookie"])
         self.assertEqual(self.call("/login", dict(name=role, password=self.password, csrf=self.token())), 303)
         self.assertNotEqual(old, self.cookie)
         self.assertEqual(self.call("/"), 200)
@@ -266,12 +278,36 @@ class Browser(unittest.TestCase):
         self.assertIn("nicht verfügbar", self.body)
 
     def test_host_origin_csrf(self):
+        self.assertEqual(self.call("/login", scheme="http"), 400)
         self.assertEqual(self.call("/login", host="untrusted.invalid"), 400)
         self.call("/login")
         token = self.token()
         self.assertEqual(self.call("/login", {"csrf":"bad"}), 403)
         self.origin = "https://untrusted.invalid"
         self.assertEqual(self.call("/login", {"csrf":token}), 403)
+
+    def test_https_network_hosts(self):
+        names = ["192.168.10.11", "[2001:db8::1]", "server.example.org"]
+        self.app = web.create_app(9443, fixture, names=names)
+        for name in names:
+            host = f"{name}:9443"
+            self.assertEqual(self.call("/login", host=host), 200)
+            self.assertIn(self.call("/admin", host=host), (302, 303))
+            self.assertEqual(self.headers["location"], f"https://{host}/login")
+        self.assertEqual(self.call("/login", host="server.example.org:8443"), 400)
+
+    def test_caddy_issuers(self):
+        names = ["192.168.10.11", "[2001:db8::1]"]
+        local = https_config.config(8443, names, "")
+        self.assertIn("tls internal", local)
+        self.assertNotIn("issuer acme", local)
+        public = https_config.config(8443, names, "SERVER.example.org")
+        self.assertTrue(public.startswith(local))
+        self.assertIn("https://server.example.org:8443", public)
+        self.assertIn("issuer acme https://acme-v02.api.letsencrypt.org/directory", public)
+        for invalid in ("*.example.com", "127.0.0.1", "localhost", "a.example.org\nfoo", "a.local"):
+            with self.assertRaises(ValueError):
+                https_config.config(8443, names, invalid)
 
     def test_reset_revokes_session(self):
         self.login("admin")

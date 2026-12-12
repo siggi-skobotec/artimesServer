@@ -1,4 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG)
 # SPDX-License-Identifier: GPL-3.0-or-later
 # See NOTICE for attribution and LICENSE for the license terms.
+
+# Preserve Unix line endings for shell scripts and reproducible release hashes.
 * text=auto eol=lf

@@ -1,6 +1,6 @@
 # Phase 1 · Betrieb im isolierten Ubuntu-Labor
 
-Nur auf ausdrücklich vorgesehenem Ubuntu Server 26.04.x mit systemd, administrativem Zugriff und gesichertem SSH. Kein Einsatz auf dem N1 oder bei Kunden. Alle Verwaltungsbestandteile auf SYSTEM ablegen. Ein lokales vertrauenswürdiges Projektverzeichnis bereitstellen. Linux-Zeilenenden erhalten. Quelle vor privilegierter Ausführung prüfen. Keine heruntergeladenen Skripte direkt in eine Shell leiten.
+Nur auf ausdrücklich vorgesehenem Ubuntu Server 26.04.x mit systemd, administrativem Zugriff. Kein Einsatz auf dem N1 oder bei Kunden. Alle Verwaltungsbestandteile auf SYSTEM ablegen. Ein lokales vertrauenswürdiges Projektverzeichnis bereitstellen. Linux-Zeilenenden erhalten. Quelle vor privilegierter Ausführung prüfen. Keine heruntergeladenen Skripte direkt in eine Shell leiten.
 
 ## Installation
 
@@ -16,34 +16,53 @@ Optional bei der ersten Ausführung mit --install oder --check zusätzlich --por
 
 ## Zugriff
 
-SSH-Hostschlüssel zuerst über einen unabhängigen Kanal mit dem Server vergleichen. Bei Änderung anhalten. Auf dem Bedienrechner mit den eigenen Verbindungsdaten einen Tunnel starten, z. B. für einen bereits konfigurierten SSH-Hostalias:
+Öffne eine vom Installer angezeigte Adresse im Browser, etwa `https://192.168.1.50:8443`. Für IPv6 die Adresse in eckige Klammern setzen. Caddy nimmt HTTPS auf allen Schnittstellen entgegen. Es gibt keine Quellnetzbeschränkung in ArtimesServer. Router und Firewall einschließlich IPv6 bleiben in der Verantwortung des Betreibers. Eine fehlende IPv4-Portweiterleitung schließt eine direkte Erreichbarkeit über IPv6 nicht aus.
+
+**Erste Anmeldung:** Caddy stellt Zertifikate für den Rechnernamen und die beim Start erkannten IP-Adressen über seine eigene lokale Zertifizierungsstelle aus. Deren Stammzertifikat ist selbstsigniert. Neue Browser vertrauen ihm zunächst nicht. Vor Eingabe von Passwörtern die Identität prüfen.
+
+1. Nur das öffentliche Stammzertifikat `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt` über einen vertrauenswürdigen Weg auf den Bedienrechner übertragen. Niemals Schlüsseldateien kopieren.
+2. Den SHA-256-Fingerabdruck des Stammzertifikats mit der Installationsausgabe am Server vergleichen. Er lässt sich dort erneut anzeigen.
 
 ```bash
-ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8443:127.0.0.1:8443 SERVERALIAS
+sudo openssl x509 -in /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt -noout -fingerprint -sha256
 ```
 
-Im Browser http://127.0.0.1:8443 öffnen. Bei anderem Port beide Tunnelports und Browseradresse anpassen. HTTP ist nur am Loopback beider vertrauenswürdiger Endpunkte vorgesehen, dazwischen verschlüsselt SSH. Keine Netzbindung, keine Proxyweitergabe. Keine gemeinsam genutzten Browserprofile oder nicht vertrauenswürdigen lokalen Dienste. Sitzungen sind serverseitig, zeitlich begrenzt, mit HttpOnly und SameSite=Strict. Secure-Cookies erst mit [HTTPS](netz.md). Abmelden und Tunnel schließen.
+3. Wenn du dieser Zertifizierungsstelle vertraust, das geprüfte Stammzertifikat möglichst nur in einem separaten Browserprofil als vertrauenswürdig importieren. Das Vertrauen gilt auch für weitere von dieser Stelle signierte Namen. Keine Warnung ungeprüft übergehen. Alternativ die [bestätigte Domain](netz.md#domain-einrichten) nutzen.
+
+Die Sitzung läuft nach 30 Minuten ab. Cookies sind mit Secure, HttpOnly und SameSite=Strict geschützt. Bei geänderten IP-Adressen die Hostliste mit `sudo systemctl restart artimes-web caddy` aktualisieren und neu anmelden.
 
 admin sieht Details, user nur die reduzierte Übersicht. Alle Statusdaten sind lesend. Über lokale Konsole oder verifiziertes SSH mit Root-Rechten:
 
 ```bash
 sudo artimesctl password reset admin
 sudo artimesctl password reset user
-sudo systemctl status artimes-rctrl artimes-web
+sudo systemctl status artimes-rctrl artimes-web caddy
 ```
 
 Der Passwortwechsel macht bisherige Sitzungen dieses Kontos ungültig. Verlust des Daemons ergibt eine Diagnose. Browserabbruch und Webausfall dürfen den Daemon nicht stoppen.
 
 ## Dienste und Grenzen
 
+Das Ubuntu-Paket caddy aus universe läuft als eigener Dienst. Der Installer reserviert den Caddy-Dienst per systemd-Ergänzung vor der Paketinstallation und übernimmt keine bestehende fremde Einrichtung. Die generierte Datei /run/artimes-https/Caddyfile gilt nur bis zum nächsten Start. Änderungen an /etc/caddy/Caddyfile wirken in dieser Konfiguration nicht. Der Proxy erhält über die Gruppe artimes-http nur Zugriff auf /run/artimes-web/http.sock. Zertifikatsschlüssel bleiben bei Caddy. Der Verwaltungsdaemon besitzt einen getrennten Socket.
+
 artimes-rctrl.service besitzt die notwendigen Root-Rechte und keinen Netzwerklistener. artimes-web.service läuft mit eigenem Systemkonto ohne sudo, ohne Schreibrecht auf Software, Zugangsdaten oder Units. Beide starten unabhängig über systemd. Unix-Socket mit Peer-UID-Prüfung. Genau eine kanonische JSON-Anfrage `{"op":"status"}` mit Zeilenende. Alle anderen Operationen abweisen. Keine frei wählbaren Werkzeuge, Argumente oder Pfade. Spätere privilegierte Änderungen benötigen eine unabhängige Rechteprüfung des Daemons, ausdrückliche Bestätigung am aktuellen Plan und Schutz vor Wiederholung. Peer-UID allein ist kein Benutzernachweis.
 
 ## Bewusste Entwicklungsupdates und manuelle Wiederherstellung
 
-Im eigenen geprüften Checkout als dessen Eigentümer ohne sudo mit `bash install.sh --fetch` abrufen. Das setzt ein konfiguriertes HTTPS-origin, einen sauberen Arbeitsbaum und main voraus. Nur Fast-Forward, keine Veröffentlichung. Der Abruf verändert ausschließlich den Entwicklungscheckout. Bei lokaler Dateiquelle ohne Git stattdessen einen separaten geprüften Stand bereitstellen. Den neuen Inhalt einschließlich install.sh vor dem folgenden privilegierten Schritt prüfen.
+1. Im Projektordner als Eigentümer mit `bash install.sh --fetch` den Branch `main` aktualisieren. Dafür müssen ein HTTPS-Remote namens `origin` und ein Arbeitsbaum ohne lokale Änderungen vorliegen. Der Abruf ändert nur den Quellstand.
+2. Quelle und Installationsskript prüfen. Mit `sudo bash install.sh --check` die geplanten Dateiänderungen anzeigen.
+3. Mit `sudo bash install.sh --install` einen neueren Stand installieren. Bei gleichem Stand prüft der Installer die Installation und ergänzt fehlende verwaltete Dateien. Ein unveränderter Lauf startet bereits laufende Dienste nicht neu.
 
-Ohne Remote bleibt der lokale Betrieb möglich. Bei vorhandenem autorisiertem HTTPS-Repository nur im vertrauenswürdigen Labor den Branch main in einem sauberen lokalen Arbeitsbaum prüfen und aktualisieren. Keine unkontrollierten Root-Pulls. Lokale Änderungen vorher sichern. Erst nach Sichtprüfung mit sudo bash install.sh --update aus dem neuen Stand wechseln. Ein Downloadfehler darf die laufende Installation nicht ersetzen. install.sh und Updateweg gehören zum selben Stand. Keine Signierung oder automatische Rücknahme in Phase 1.
+Der Installer vergleicht die Git-Historie mit der installierten Revision. Einen erkennbar älteren Stand lehnt er ab. Lässt sich die Reihenfolge nicht feststellen, etwa bei einem Quellarchiv ohne Git, ist nach eigener Prüfung `sudo bash install.sh --update` erforderlich. Phase 1 bietet weder signierte Releases noch eine automatische Rücknahme.
 
-Bei Fehlern zuerst Dienststatus und Journal prüfen. Vorherigen geprüften Stand aus /opt/artimes/releases auswählen, beide Dienste stoppen, den Symlink /opt/artimes/current als Root auf diesen vollständigen Stand zurücksetzen und beide Dienste neu starten. Vorher Pfad, Besitz und Integrität prüfen. Bei geänderten Units die dazugehörigen geprüften Unit-Dateien wiederherstellen und systemctl daemon-reload ausführen. CLI und Login prüfen. Keine Konten, Konfigurationen, Daten oder Gerätekennungen neu anlegen. Paketänderungen sind separat zu prüfen. Bei unklarer Lage anhalten. Alte Stände nicht automatisch löschen.
+### Was beim Update aufgeräumt wird
+
+Der Installer prüft die gespeicherten SHA-256-Prüfsummen des aktiven Releases. Für `artimesctl`, die beiden Artimes-Dienste und die Caddy-Ergänzung vergleicht er die installierte Datei mit der alten und der neuen Vorlage. Er ersetzt unveränderte alte Kopien und entfernt entfallene Dateien nur an bekannten Zielpfaden mit passendem Manifest. Entfallene Artimes-Dienste werden vorher gestoppt und deaktiviert.
+
+Bei abweichenden lokalen Inhalten bricht die Vorprüfung mit dem betroffenen Pfad ab. Änderungen sichern und mit der Vorlage unter `/opt/artimes/current` vergleichen. Fremde Dateien werden nicht pauschal gelöscht. Konten, Port, Domain, Zertifikate und alte Releases bleiben erhalten. Beim Wechsel vom SSH-Tunnel zu Caddy legt der Installer eine fehlende Domainangabe leer an. Vor dem Wechsel die Firewall für den Managementport prüfen.
+
+### Manuelle Wiederherstellung
+
+Bei Fehlern zuerst Dienststatus und Journal prüfen. Vorherigen geprüften Stand aus /opt/artimes/releases auswählen, Caddy und beide Python-Dienste stoppen, den Symlink /opt/artimes/current als Root auf diesen vollständigen Stand zurücksetzen und die zum Stand gehörenden Dienste neu starten. Vorher Pfad, Besitz und Integrität prüfen. Bei geänderten Units die dazugehörigen geprüften Unit-Dateien samt Caddy-Ergänzung wiederherstellen und systemctl daemon-reload ausführen. CLI und Login prüfen. Keine Konten, Konfigurationen, Daten oder Gerätekennungen neu anlegen. Paketänderungen sind separat zu prüfen. Bei unklarer Lage anhalten. Alte Stände nicht automatisch löschen.
 
 Später gemeinsame signierte Freigaben, Sperre gegen kritische Jobs, Wechselprotokoll, kompatible Zustandsmigration und getestete Rückkehr zum letzten bestätigten Stand vorsehen. Keine Aktualisierung von Kundendaten durch Software-Rollback.

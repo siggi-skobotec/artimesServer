@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # See NOTICE for attribution and LICENSE for the license terms.
 """Local read-only inventory service. No network listener."""
+
 import json
 import os
 from pathlib import Path
@@ -18,11 +19,13 @@ LIMIT = 4 * 1024 * 1024
 
 
 def peer_uid(conn: socket.socket) -> int:
+    """Read the UID from the Linux kernel credentials (PID, UID, GID)."""
     credentials = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
     return struct.unpack("3i", credentials)[1]
 
 
 def answer(uid: int, web_uid: int, message: bytes, collect) -> dict:
+    """Authorize the peer and the exact operation before collecting any data."""
     if uid not in (0, web_uid):
         return {"error": "ACCESS_DENIED"}
     if message != REQUEST:
@@ -31,6 +34,8 @@ def answer(uid: int, web_uid: int, message: bytes, collect) -> dict:
 
 
 class Cache:
+    """Share a snapshot for 30 seconds to limit repeated hardware probes."""
+
     def __init__(self) -> None:
         self.expires = 0
 
@@ -42,9 +47,12 @@ class Cache:
 
 
 class Handler(socketserver.StreamRequestHandler):
+    """Handle a single bounded request per connection to the local socket."""
+
     timeout = 3
 
     def handle(self) -> None:
+        """Map probe failures to protocol errors without sending exception details."""
         try:
             uid = peer_uid(self.request)
             msg = self.rfile.readline(128)
@@ -61,6 +69,7 @@ class Handler(socketserver.StreamRequestHandler):
 
 
 def status() -> dict:
+    """Verify the daemon identity and reject truncated or malformed responses."""
     with socket.socket(socket.AF_UNIX) as sock:
         sock.settimeout(45)
         sock.connect(SOCKET)
@@ -72,12 +81,17 @@ def status() -> dict:
     if not raw.endswith(b"\n"):
         raise ValueError("Unvollständige Antwort")
     data = json.loads(raw)
-    if not isinstance(data, dict) or data.get("ok") is not True or not isinstance(data.get("status"), dict):
+    if not isinstance(data, dict):
+        raise ValueError("Status nicht verfügbar")
+    if data.get("ok") is not True:
+        raise ValueError("Status nicht verfügbar")
+    if not isinstance(data.get("status"), dict):
         raise ValueError("Status nicht verfügbar")
     return data["status"]
 
 
 def main() -> None:
+    """Replace a stale socket and grant access to the web service group."""
     import pwd
     path = Path(SOCKET)
     if path.is_socket():

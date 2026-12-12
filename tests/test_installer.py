@@ -11,18 +11,23 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 BASH = os.environ.get("TEST_BASH") or shutil.which("bash")
 SCRIPT = (ROOT / "install.sh").read_text(encoding="utf-8")
-CHECK = SCRIPT.split('if [[ $mode == --check ]]; then exit 0; fi')[0]
+# Never execute installation steps, even if a test accidentally selects a write mode.
+CHECK, boundary, _ = SCRIPT.partition("\nprepare_host\n")
+if not boundary:
+    raise RuntimeError("Installer boundary changed; review the test harness.")
 # Truncate before installation, redirect absolute paths, and mock OS utilities.
 CHECK = (CHECK.replace("EUID", "TEST_UID")
          .replace("[[ -r /etc/os-release ]]", "[[ -r install.sh ]]")
          .replace("[[ -d /run/systemd/system ]]", "[[ -d tests ]]")
          .replace("/opt/artimes", "tests/absent-base")
          .replace("/etc/artimes", "tests/absent-conf")
+         .replace("/etc/caddy", "tests/absent-caddy")
+         .replace("/var/lib/caddy", "tests/absent-caddy-data")
          .replace("/etc/systemd/system", "tests/absent-units")
          .replace("/run/artimes", "tests/absent-run")
          .replace("/usr/local/bin/artimesctl", "tests/absent-cli")
          .replace("[[ -e .git ]]", "[[ -e tests/absent-git ]]")
-         .replace("! -e .git ]]", "! -e tests/absent-git ]]")
+         .replace("|| -e .git ]]", "|| -e tests/absent-git ]]")
          .replace("${0##*/}", "install.sh"))
 MOCK = r"""
 dirname() { echo .; }
@@ -37,6 +42,8 @@ apt-get() { exit 99; }
 flock() { exit 99; }
 stat() { exit 99; }
 useradd() { exit 99; }
+groupadd() { exit 99; }
+ip() { exit 99; }
 git() { [[ $* == 'clone --single-branch --branch main -- https://github.com/siggi-skobotec/artimesServer.git artimesServer' ]]; }
 cmp() { [[ $* == '-s -- install.sh artimesServer/install.sh' ]]; }
 install() { exit 99; }
@@ -47,6 +54,8 @@ readlink() { exit 99; }
 
 @unittest.skipUnless(BASH, "Bash required")
 class Installer(unittest.TestCase):
+    """Run Bash against shell functions standing in for privileged host tools."""
+
     def run_check(self, *args, uid="0", system="ubuntu", listener=""):
         return subprocess.run([BASH, "--noprofile", "--norc", "-s", "--", *args],
                               input=MOCK + CHECK,
@@ -61,10 +70,11 @@ class Installer(unittest.TestCase):
     def test_default_only_checks(self):
         result = self.run_check()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("127.0.0.1:8443", result.stdout)
+        self.assertIn("HTTPS auf allen Netzwerkschnittstellen, TCP 8443", result.stdout)
         self.assertIn("Nachzuinstallieren", result.stdout)
 
     def test_download_without_privileges(self):
+        # The mock accepts only the expected clone command and local comparison.
         self.assertNotEqual(self.run_check("--download").returncode, 0)
         result = self.run_check("--download", uid="1000")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -72,18 +82,71 @@ class Installer(unittest.TestCase):
         self.assertNotIn("Nachzuinstallieren", result.stdout)
 
     def test_release_paths(self):
+        # The installed tree is flat. Detect collisions before two source files
+        # can silently overwrite each other in a release directory.
         names = SCRIPT.split("\nfiles=(", 1)[1].split(")", 1)[0].split()
         self.assertTrue(all((ROOT / path).is_file() for path in names))
         flat = {Path(path).name for path in names}
         self.assertEqual(len(names), len(flat))
         self.assertTrue({"artimesctl", "cli.py", "daemon.py", "web.py", "dashboard.tpl",
-                         "style.css", "requirements.txt", "artimes-rctrl.service",
+                         "style.css", "deploy.py", "requirements.txt", "artimes-rctrl.service", "artimes-caddy.conf", "https_config.py",
                          "artimes-web.service", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"} <= flat)
+
+    def compare_revisions(self, relation, mode="--install"):
+        # Only load function definitions. All Git answers and both commit IDs
+        # are synthetic so this works without fetching or editing a checkout.
+        definitions, marker, _ = SCRIPT.partition('\nparse_arguments "$@"')
+        self.assertTrue(marker)
+        definitions = definitions.replace("[[ -e .git ]]", "[[ -d tests ]]")
+        scenario = r"""
+previous=tests/previous
+mode=$1
+relation=$2
+old=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+new=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+cat() { echo "$old"; }
+file_digest() { echo fixture; }
+git_read() {
+    case "$1" in
+        rev-parse) echo "$new" ;;
+        branch) echo main ;;
+        status) if [[ $relation == dirty ]]; then echo modified; fi ;;
+        merge-base)
+            if [[ $relation == newer ]]; then
+                [[ $3 == "$old" && $4 == "$new" ]]
+            elif [[ $relation == older ]]; then
+                [[ $3 == "$new" && $4 == "$old" ]]
+            else
+                return 1
+            fi
+            ;;
+        *) exit 99 ;;
+    esac
+}
+select_release
+"""
+        return subprocess.run(
+            [BASH, "--noprofile", "--norc", "-s", "--", mode, relation],
+            input=MOCK + definitions + scenario, cwd=ROOT, timeout=15,
+            capture_output=True, encoding="utf-8", errors="replace")
+
+    def test_repeat_install_advances_only_clean_main(self):
+        result = self.compare_revisions("newer")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Neuerer Stand", result.stdout)
+        self.assertIn("Downgrade", self.compare_revisions("older", "--update").stderr)
+        self.assertIn("Lokale Git-", self.compare_revisions("dirty").stderr)
+
+    def test_unknown_order_requires_explicit_update(self):
+        self.assertNotEqual(self.compare_revisions("unknown").returncode, 0)
+        preview = self.compare_revisions("unknown", "--check")
+        self.assertIn("--update", preview.stdout)
+        self.assertEqual(self.compare_revisions("unknown", "--update").returncode, 0)
 
     def test_port(self):
         result = self.run_check("--check", "--port", "9090")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("127.0.0.1:9090", result.stdout)
+        self.assertIn("TCP 9090", result.stdout)
         self.assertIn("belegt", self.run_check(listener="occupied").stderr)
         self.assertNotEqual(self.run_check("--port", "0").returncode, 0)
 

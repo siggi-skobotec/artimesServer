@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG)
 # SPDX-License-Identifier: GPL-3.0-or-later
 # See NOTICE for attribution and LICENSE for the license terms.
-# Lokale Python-Umgebungen und Buildprodukte
+# Keep local environments, generated packages and test reports out of Git.
 .venv*/
 venv/
 __pycache__/
@@ -15,7 +15,7 @@ dist/
 .coverage*
 htmlcov/
 
-# Lokale Konfiguration, Schlüssel und Betriebszustand
+# Exclude operator settings, secrets, release copies and runtime databases.
 .env
 .env.*
 !.env.example
@@ -48,7 +48,7 @@ known_hosts
 *.db
 *.db-*
 
-# Arbeitsplatz
+# Ignore editor and operating system metadata.
 .vscode/
 .idea/
 .DS_Store

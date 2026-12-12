@@ -13,8 +13,8 @@ Ziel ist die lokale Installation mit anschließender Browseransicht. Ausschließ
 | 1a | Bash-Vorprüfung und Tests | Zuerst eine rein lesende Prüfung von OS, Serverprofil, Rechten, Werkzeugen, lokaler Quelle, Port und Fremdbestand. Automatisierte Positiv- und Negativfälle. Keine Paket-, Benutzer-, Datei-, Dienst- oder Netzwerkänderungen durch den Prüfmodus. |
 | 1b | Lokale Laboreinrichtung | Aus festgelegtem lokalen Stand eine gemeinsame venv mit Ubuntu-Python einrichten. Fehlende Pakete kontrolliert behandeln. Benutzer und Verzeichnisse mit minimalen Rechten. Zweiter Lauf erhält Dateien und Identitäten. |
 | 1c | Daemon und artimesctl | Realen Hardware-, SMART-, Verbund- und Speicherstatus über Unix-Socket liefern. Peer-UID und Dateirechte auf Linux testen. Unbekannte UID, Schreibversuch, fehlerhaftes JSON, Übergröße und Timeout sicher behandelt. Kein Netzwerklistener des Daemons. |
-| 1d | Webdienst und Zugriff | Eigenes unprivilegiertes Konto. Individueller Erstzugang, Loopback über SSH-Tunnel. USER sieht Übersicht, ADMIN zusätzlich Hardwaredetails, grafische Partitionen, Verbünde und Warnungen. Direkter USER-Aufruf einer ADMIN-Route gesperrt. Keine administrativen Änderungen möglich. |
-| 1e | Zusammenführung und automatisierte Abnahme | install.sh richtet beide Units in frischer VM ein und nennt Adresse erst nach Funktionstest. CLI und Web liefern denselben Status. Web-Neustart unterbricht Daemon nicht. Daemon-Ausfall ergibt Diagnose. Boot ohne Produktivplatten erfolgreich. Ungültige Sitzung, CSRF, Portkonflikt, fehlende Quelle und erneute Ausführung getestet. |
+| 1d | Webdienst und Zugriff | Eigenes unprivilegiertes Konto. Individueller Erstzugang, direktes HTTPS über Caddy und lokale Zertifikate. USER sieht Übersicht, ADMIN zusätzlich Hardwaredetails, grafische Partitionen, Verbünde und Warnungen. Direkter USER-Aufruf einer ADMIN-Route gesperrt. Keine administrativen Änderungen möglich. |
+| 1e | Zusammenführung und automatisierte Abnahme | install.sh richtet beide Python-Dienste und Caddy in frischer VM ein und nennt Adresse erst nach Funktionstest. CLI und Web liefern denselben Status. Web-Neustart unterbricht Daemon nicht. Daemon-Ausfall ergibt Diagnose. Boot ohne Produktivplatten erfolgreich. Ungültige Sitzung, CSRF, Portkonflikt, fehlende Quelle und erneute Ausführung getestet. |
 
 Die lesenden Teile der Schritte 5–8 sind bereits Bestandteil von Phase 1. Dort folgen erweiterte Plattform- und Ausfalltests. Vor aktiver Speicherverwaltung in isolierter VM DUP mit single bei Anlage, Hinzufügen, Entfernen, 1→n→1, ENOSPC, Unterbrechung und Fehlern prüfen. Arbeitsreserven aus Messungen ableiten.
 
@@ -43,7 +43,7 @@ Die lesenden Teile der Schritte 5–8 sind bereits Bestandteil von Phase 1. Dort
 
 ## Entscheidungen vor den jeweiligen Schritten
 
-- **Vor 2–4** Serverprofil, lokale Testquelle und ADMIN-Wiederherstellung praktisch bestätigen. LAN-Bindung, Zertifikatsprüfung und unabhängige Freigabe gegenüber dem Daemon festlegen.
+- **Vor 2–4** Serverprofil, lokale Testquelle und ADMIN-Wiederherstellung praktisch bestätigen. IPv4-/IPv6-Zugriff, lokale Zertifikatskette und Domainprüfung testen. Unabhängige Freigabe gegenüber dem Daemon festlegen.
 - **Vor 10–13** akzeptiertes single-Risiko dokumentieren. DUP-Testergebnisse, Mindestreserve, Löschumfang und erforderlichen Backupnachweis einschließlich leerer Erstinstallation freigeben. Solange Sicherungen fehlen, Änderungen ausschließlich an wegwerfbaren Testdaten.
 - **Vor 15–17** Docker-Paketquelle und Speichertechnik, Update-Schlüsselwechsel, Wartungsfenster, Warnschwellen und Schreibbudget festlegen.
 - **Vor 18–19** Backupintervalle, zulässige Ausfallzeit, Schlüsselverwahrung, externe Kopien und reale Hardware-Testmatrix freigeben. Vor Kundeneinsatz Wiederherstellung zwingend nachweisen.

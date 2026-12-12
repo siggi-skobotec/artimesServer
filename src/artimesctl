@@ -2,4 +2,8 @@
 # SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG)
 # SPDX-License-Identifier: GPL-3.0-or-later
 # See NOTICE for attribution and LICENSE for the license terms.
+
+# Resolve both paths through the active release. Ignore Python environment
+# overrides and user packages, and leave the installed source tree read-only.
+# Replace this shell so callers receive the exact CLI exit status.
 exec /opt/artimes/current/.venv/bin/python -EsB /opt/artimes/current/cli.py "$@"

@@ -2,7 +2,7 @@
 
 **12.12.2026 · Technisch realisierbar, noch keine Betriebsfreigabe.** [Testergebnisse und Abnahmegrenzen von Phase 1](phase1.md). Die folgenden Bewertungen zu öffentlichem HTTPS, LAN und automatischen Updates betreffen spätere Phasen.
 
-Ein Installationsweg, ein Softwarestand und ein lokaler Verwaltungsdienst genügen. Die Hauptverantwortung für sichere Erstidentität und Reparatur liegt jetzt beim Installer. Der später im LAN erreichbare Webdienst erweitert die Angriffsfläche. Die größten Datenrisiken bleiben Geräteverwechslung, der Verlust eines single-Pools und Fehlstarts bei fehlenden Mounts.
+Ein Installationsweg, ein Softwarestand und ein lokaler Verwaltungsdienst genügen. Die Hauptverantwortung für sichere Erstidentität und Reparatur liegt jetzt beim Installer. Der über das Netzwerk erreichbare Webdienst erweitert die Angriffsfläche. Die größten Datenrisiken bleiben Geräteverwechslung, der Verlust eines single-Pools und Fehlstarts bei fehlenden Mounts.
 
 ## Ausgangslage und Auswirkungen
 
@@ -104,7 +104,7 @@ Persistente Engine-Daten, Volumes, BuildKit, Snapshotter, Images, Layer, Contain
 
 ## Offene Entscheidungen
 
-- **Phase 1** ist für eine Ubuntu-Server-VM freigegeben. SSH-Tunnel, Bottle und Waitress, lokale Passwortwiederherstellung per CLI. Derzeit keine TLS-Schlüsselverteilung. Für späteren LAN-Betrieb [Caddy und DDNS](netz.md) praktisch qualifizieren.
+- **Phase 1** ist für eine Ubuntu-Server-VM freigegeben. HTTPS über Caddy, Bottle und Waitress, lokale Passwortwiederherstellung per CLI. [Zertifikatsbetrieb und Domainprüfung](netz.md) praktisch qualifizieren. DDNS bleibt offen.
 - **Vor Änderungen über das Web** Nachweis gegenüber dem Daemon und ggf. zusätzliche lokale Freigabe für destruktive Operationen entscheiden.
 - **Vor Produktivbetrieb** Release-Vertrauen, Datenmigration und Rückfallgrenzen, DUP-Eignung, Reserve, Löschumfang, Backup- und Recovery-Ziele sowie die in der [Roadmap](ROADMAP.md) aufgeführten Betriebsparameter freigeben.
 

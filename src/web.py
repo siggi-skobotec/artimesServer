@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG)
 # SPDX-License-Identifier: GPL-3.0-or-later
 # See NOTICE for attribution and LICENSE for the license terms.
-"""Loopback management application, intended only for verified SSH forwarding."""
+"""Management application behind the local Caddy HTTPS listener."""
+
 from collections import deque
 import hmac
 import os
@@ -15,10 +16,12 @@ from waitress import serve
 
 import auth
 from daemon import status
+from https_config import domain_name, local_names
 from inventory import HERE, mounts, walk
 
 
 def size(value: int | None) -> str:
+    """Format byte counts for display while preserving unknown measurements."""
     if value is None:
         return "Unbekannt"
     for unit in ("B", "KiB", "MiB", "GiB", "TiB", "PiB"):
@@ -29,18 +32,21 @@ def size(value: int | None) -> str:
 
 
 def label(value) -> str:
+    """Distinguish unavailable fields from valid zero readings."""
     return "Unbekannt" if value is None or value == "" else str(value)
 
 
 def summary(report: dict) -> dict:
+    """Select only fields that ordinary users may see before rendering HTML."""
     return {k: report[k] for k in ("version", "revision", "timestamp", "root")} | {
         "states": [d["health"]["state"] for d in report["disks"]],
         "incomplete": bool(report["issues"])}
 
 
-def create_app(port: int, fetch=status) -> Bottle:
+def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost")) -> Bottle:
+    """Build an isolated app with shared session state for its worker threads."""
     app = Bottle()
-    host = f"127.0.0.1:{port}"
+    hosts = {f"{name}:{port}" for name in names}
     sessions = {}
     failures = deque()
     lock = RLock()
@@ -48,10 +54,12 @@ def create_app(port: int, fetch=status) -> Bottle:
 
     @app.hook("before_request")
     def guard():
-        if request.environ.get("HTTP_HOST") != host:
+        """Check the configured HTTPS host and restrict POSTs to small same-origin forms."""
+        host = request.environ.get("HTTP_HOST", "").lower()
+        if host not in hosts or request.environ.get("wsgi.url_scheme") != "https":
             raise HTTPError(400)
         if request.method == "POST":
-            if request.get_header("Origin") != "http://" + host:
+            if request.get_header("Origin") != "https://" + host:
                 raise HTTPError(403)
             if request.content_type.split(";")[0] != "application/x-www-form-urlencoded":
                 raise HTTPError(415)
@@ -60,6 +68,7 @@ def create_app(port: int, fetch=status) -> Bottle:
 
     @app.hook("after_request")
     def headers():
+        """Keep management data out of caches and restrict embedded content."""
         response.set_header("Cache-Control", "no-store")
         response.set_header("X-Content-Type-Options", "nosniff")
         response.set_header("Referrer-Policy", "no-referrer")
@@ -67,7 +76,8 @@ def create_app(port: int, fetch=status) -> Bottle:
                             "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 
     def current():
-        key = request.get_cookie("artimes")
+        """Expire sessions on timeout or when a password reset changes the stored salt."""
+        key = request.get_cookie("__Host-artimes")
         with lock:
             entry = sessions.get(key)
             if not entry:
@@ -75,45 +85,54 @@ def create_app(port: int, fetch=status) -> Bottle:
             if entry["expires"] <= time.monotonic():
                 sessions.pop(key, None)
                 return None
-            if entry["role"] and auth.accounts()[entry["role"]]["salt"] != entry["stamp"]:
-                sessions.pop(key, None)
-                return None
+            if entry["role"]:
+                account = auth.accounts()[entry["role"]]
+                if account["salt"] != entry["stamp"]:
+                    sessions.pop(key, None)
+                    return None
             return entry
 
     def issue(role=None, stamp=None):
+        """Rotate the session and CSRF tokens, limiting anonymous and logged-in sessions."""
         token = secrets.token_urlsafe(32)
         now = time.monotonic()
         entry = dict(role=role, stamp=stamp, csrf=secrets.token_urlsafe(32),
                      expires=now + (1800 if role else 300))
         with lock:
-            sessions.pop(request.get_cookie("artimes"), None)
+            sessions.pop(request.get_cookie("__Host-artimes"), None)
             for key in list(sessions):
                 if sessions[key]["expires"] <= now:
                     del sessions[key]
             if len(sessions) >= 128:
                 raise HTTPError(429)
             sessions[token] = entry
-        response.set_cookie("artimes", token, httponly=True, samesite="strict", path="/")
+        response.set_cookie("__Host-artimes", token, secure=True, httponly=True, samesite="strict", path="/")
         return entry
 
     def csrf():
+        """Bind each form submission to the session that received the form."""
         entry = current()
         value = request.forms.getunicode("csrf", "")
-        if not entry or not hmac.compare_digest(entry["csrf"].encode(), value.encode()):
+        if not entry:
+            raise HTTPError(403)
+        if not hmac.compare_digest(entry["csrf"].encode(), value.encode()):
             raise HTTPError(403)
         return entry
 
     def render(entry, data=None, message=""):
+        """Expose only the chosen report and display helpers to the shared template."""
         return page.render(role=entry["role"], csrf=entry["csrf"], report=data,
                            message=message, size=size, label=label, walk=walk, mounts=mounts)
 
     @app.get("/style.css")
     def stylesheet():
+        """Serve the bundled stylesheet without accepting arbitrary file paths."""
         response.content_type = "text/css; charset=UTF-8"
         return (HERE / "style.css").read_bytes()
 
     @app.get("/login")
     def login_page():
+        """Give each anonymous visitor a short-lived session for the login form."""
         entry = current()
         if entry and entry["role"]:
             redirect("/")
@@ -121,6 +140,7 @@ def create_app(port: int, fetch=status) -> Bottle:
 
     @app.post("/login")
     def login():
+        """Throttle repeated failures and rotate the session on successful login."""
         entry = csrf()
         if entry["role"]:
             raise HTTPError(403)
@@ -143,15 +163,17 @@ def create_app(port: int, fetch=status) -> Bottle:
 
     @app.post("/logout")
     def logout():
+        """Require a valid form token before discarding the active session."""
         csrf()
         with lock:
-            sessions.pop(request.get_cookie("artimes"), None)
-        response.delete_cookie("artimes", path="/")
+            sessions.pop(request.get_cookie("__Host-artimes"), None)
+        response.delete_cookie("__Host-artimes", secure=True, path="/")
         redirect("/login", 303)
 
     @app.get("/")
     @app.get("/admin")
     def overview():
+        """Check privileges before querying inventory and selecting the report."""
         entry = current()
         if not entry or not entry["role"]:
             redirect("/login")
@@ -175,6 +197,11 @@ if __name__ == "__main__":
     port = int(Path("/etc/artimes/port").read_text())
     if not 1024 <= port <= 65535:
         raise SystemExit("Port ungültig")
-    serve(create_app(port), host="127.0.0.1", port=port, threads=4,
+    names = local_names()
+    domain = domain_name(Path("/etc/artimes/domain").read_text())
+    if domain:
+        names.append(domain)
+    serve(create_app(port, names=names), unix_socket="/run/artimes-web/http.sock",
+          unix_socket_perms="660", url_scheme="https", threads=4,
           max_request_body_size=4096, max_request_header_size=8192,
           expose_tracebacks=False)

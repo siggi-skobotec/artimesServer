@@ -1,10 +1,13 @@
 # SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG)
 # SPDX-License-Identifier: GPL-3.0-or-later
 # See NOTICE for attribution and LICENSE for the license terms.
+
+# Read inventory after the local filesystems have become available.
 [Unit]
 Description=ArtimesServer read-only inventory
 After=local-fs.target
 
+# Hardware probes need root. The web group can reach the status socket.
 [Service]
 Type=simple
 User=root
@@ -13,6 +16,8 @@ RuntimeDirectory=artimes
 RuntimeDirectoryMode=0750
 ExecStart=/opt/artimes/current/.venv/bin/python -EsB /opt/artimes/current/daemon.py
 Restart=on-failure
+
+# Restrict the daemon to local IPC and kernel queries.
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX AF_NETLINK
 UMask=0007

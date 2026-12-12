@@ -1,26 +1,260 @@
 /* SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG) */
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* See NOTICE for attribution and LICENSE for the license terms. */
-*{box-sizing:border-box}body{margin:0;background:#f1f5f8;color:#142d40;font:16px/1.5 system-ui,sans-serif}
-.wrap{width:min(1080px,92%);margin:auto}header{background:#102e41;color:white;margin-bottom:42px}
-header .wrap,.line,.intro,header form,.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-header .wrap,.intro{justify-content:space-between}header .wrap{padding:18px 0}
-header b{font-size:21px;letter-spacing:-.6px}header b i,header small{color:#82ead8;font-style:normal}header span{font-weight:400}
-main{padding-bottom:64px}h1{font-size:clamp(28px,5vw,40px);line-height:1.15;letter-spacing:-1px;margin:12px 0}
-h2{font-size:21px;margin:32px 0 12px}section h2{margin:6px 0}p,dt{color:#506677}small{color:#096d65;letter-spacing:1px;font-weight:700;font-size:12px}
-section{padding:22px;border:1px solid #d5e0e6;border-radius:14px;background:white;margin:16px 0;overflow-wrap:anywhere}
-.grid,dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(224px,100%),1fr));gap:16px}
-.grid section{margin:8px 0}label,dt{display:block;font-size:14px;font-weight:600}dd{margin:4px 0 0;font-weight:600}
-input,button,a{font:inherit;border-radius:8px;padding:10px 14px}
-input{width:100%;margin:7px 0 18px;border:1px solid #afbfca}
-button,a{background:#006b62;color:white;border:0;cursor:pointer;text-decoration:none;display:inline-block;font-weight:600}
-header button{background:#244759}progress{width:100%;accent-color:#008373;height:15px;display:block;margin:10px 0}
-.login{max-width:440px;margin:10vh auto;padding:32px}.login button{width:100%}summary{cursor:pointer;font-weight:600;color:#07695e;margin-top:16px}
-.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}td,th{padding:10px;border-bottom:1px solid #dae2e7}
-.badge,.legend span{font-size:13px;border-radius:6px;padding:5px 10px;background:#edf2f7}
-.line strong{margin-right:auto}.HEALTHY{background:#c9f7e6;color:#075745}.system{background:#dcf0ff;color:#194e7d}
-[role=alert],.notice{padding:14px;border-radius:8px}
-[role=alert],.CRITICAL,.FAILED{color:#8f1721;background:#ffe1e3}.WARNING,.notice{background:#ffefcd;color:#79410b}
-@media(max-width:600px){header small{display:none}.intro{margin-bottom:16px}section{padding:16px}}
-.parts{display:block;width:100%;height:18px;border-radius:5px;background:#e4ebf0;margin-bottom:8px}
-.parts rect{fill:#087971}.parts rect:nth-child(even){fill:#568bcc}.parts rect:nth-child(3n){fill:#cf862b}
+
+/* Shared box model and page layout. */
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #f1f5f8;
+    color: #142d40;
+    font: 16px/1.5 system-ui,sans-serif;
+}
+
+.wrap {
+    width: min(1080px,92%);
+    margin: auto;
+}
+
+header {
+    background: #102e41;
+    color: white;
+    margin-bottom: 42px;
+}
+
+header .wrap,.line,.intro,header form,.legend {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+header .wrap,.intro {
+    justify-content: space-between;
+}
+
+header .wrap {
+    padding: 18px 0;
+}
+
+header b {
+    font-size: 21px;
+    letter-spacing: -.6px;
+}
+
+header b i,header small {
+    color: #82ead8;
+    font-style: normal;
+}
+
+header span {
+    font-weight: 400;
+}
+
+main {
+    padding-bottom: 64px;
+}
+
+h1 {
+    font-size: clamp(28px,5vw,40px);
+    line-height: 1.15;
+    letter-spacing: -1px;
+    margin: 12px 0;
+}
+
+h2 {
+    font-size: 21px;
+    margin: 32px 0 12px;
+}
+
+section h2 {
+    margin: 6px 0;
+}
+
+p,dt {
+    color: #506677;
+}
+
+small {
+    color: #096d65;
+    letter-spacing: 1px;
+    font-weight: 700;
+    font-size: 12px;
+}
+
+section {
+    padding: 22px;
+    border: 1px solid #d5e0e6;
+    border-radius: 14px;
+    background: white;
+    margin: 16px 0;
+    overflow-wrap: anywhere;
+}
+
+.grid,dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(min(224px,100%),1fr));
+    gap: 16px;
+}
+
+.grid section {
+    margin: 8px 0;
+}
+
+label,dt {
+    display: block;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+dd {
+    margin: 4px 0 0;
+    font-weight: 600;
+}
+
+input,button,a {
+    font: inherit;
+    border-radius: 8px;
+    padding: 10px 14px;
+}
+
+input {
+    width: 100%;
+    margin: 7px 0 18px;
+    border: 1px solid #afbfca;
+}
+
+button,a {
+    background: #006b62;
+    color: white;
+    border: 0;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-block;
+    font-weight: 600;
+}
+
+header button {
+    background: #244759;
+}
+
+progress {
+    width: 100%;
+    accent-color: #008373;
+    height: 15px;
+    display: block;
+    margin: 10px 0;
+}
+
+/* Keep credentials in a narrow form on wide screens. */
+.login {
+    max-width: 440px;
+    margin: 10vh auto;
+    padding: 32px;
+}
+
+.login button {
+    width: 100%;
+}
+
+summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: #07695e;
+    margin-top: 16px;
+}
+
+/* Scroll wide device tables inside their card. */
+.scroll {
+    overflow-x: auto;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 14px;
+}
+
+td,th {
+    padding: 10px;
+    border-bottom: 1px solid #dae2e7;
+}
+
+/* Match the health state names emitted by the inventory module. */
+.badge,.legend span {
+    font-size: 13px;
+    border-radius: 6px;
+    padding: 5px 10px;
+    background: #edf2f7;
+}
+
+.line strong {
+    margin-right: auto;
+}
+
+.HEALTHY {
+    background: #c9f7e6;
+    color: #075745;
+}
+
+.system {
+    background: #dcf0ff;
+    color: #194e7d;
+}
+
+[role=alert],.notice {
+    padding: 14px;
+    border-radius: 8px;
+}
+
+[role=alert],.CRITICAL,.FAILED {
+    color: #8f1721;
+    background: #ffe1e3;
+}
+
+.WARNING,.notice {
+    background: #ffefcd;
+    color: #79410b;
+}
+
+/* Reduce spacing on small screens without hiding the logout action. */
+@media(max-width:600px) {
+
+    header small {
+        display: none;
+    }
+
+    .intro {
+        margin-bottom: 16px;
+    }
+
+    section {
+        padding: 16px;
+    }
+}
+
+/* Use alternating fills to separate adjacent partitions in the SVG. */
+.parts {
+    display: block;
+    width: 100%;
+    height: 18px;
+    border-radius: 5px;
+    background: #e4ebf0;
+    margin-bottom: 8px;
+}
+
+.parts rect {
+    fill: #087971;
+}
+
+.parts rect:nth-child(even) {
+    fill: #568bcc;
+}
+
+.parts rect:nth-child(3n) {
+    fill: #cf862b;
+}

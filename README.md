@@ -6,7 +6,7 @@ ArtimesServer zeigt Systeminformationen, Datenträger und deren Gesundheitszusta
 
 ## Installation
 
-Du benötigst Ubuntu Server 26.04.x LTS, Internetzugang, Git, SSH und ein Konto mit sudo-Rechten.
+Du benötigst Ubuntu Server 26.04.x LTS, Internetzugang, Git und ein Konto mit sudo-Rechten.
 
 ### 1. Herunterladen
 
@@ -36,13 +36,22 @@ Lege während der Installation je ein Passwort für `admin` und `user` fest (15�
 
 ### 3. Weboberfläche öffnen
 
-Öffne auf deinem Rechner einen SSH-Tunnel. Ersetze `BENUTZER` durch deinen Linux-Benutzernamen und `SERVER` durch den Hostnamen oder die IP-Adresse des Servers.
+Öffne die angezeigte HTTPS-Adresse, zum Beispiel `https://192.168.1.50:8443`. Melde dich mit `admin` oder `user` und dem zugehörigen Passwort an.
+
+Caddy erstellt zunächst ein lokales Zertifikat. Falls der Browser warnt, [prüfe das Zertifikat vor der Anmeldung](docs/betrieb.md#zugriff). Für einen eigenen Domainnamen unterstützt Caddy [Let’s Encrypt](docs/netz.md#domain-einrichten).
+
+**Zugriffsschutz:** Der Managementport ist auf allen Netzwerkschnittstellen erreichbar. Wenn du nur lokalen Zugriff möchtest, sperre eingehende Internetverbindungen auf diesen Port für IPv4 und IPv6 in der Firewall.
+
+## Aktualisieren
+
+Im Ordner `artimesServer` den neuen Stand abrufen und prüfen.
 
 ```bash
-ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8443:127.0.0.1:8443 BENUTZER@SERVER
+bash install.sh --fetch
+sudo bash install.sh --check
 ```
 
-Lass das Terminal offen und rufe [http://127.0.0.1:8443](http://127.0.0.1:8443) im Browser auf.
+Wenn die angezeigten Änderungen passen, führe `sudo bash install.sh --install` erneut aus. Konten, Port und Domain bleiben erhalten.
 
 ## Dokumentation
 

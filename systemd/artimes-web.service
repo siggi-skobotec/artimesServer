@@ -1,16 +1,25 @@
 # SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG)
 # SPDX-License-Identifier: GPL-3.0-or-later
 # See NOTICE for attribution and LICENSE for the license terms.
-[Unit]
-Description=ArtimesServer management via SSH tunnel
-After=local-fs.target
 
+# Start after address discovery so the HTTPS host list matches the proxy.
+[Unit]
+Description=ArtimesServer management behind Caddy
+After=local-fs.target network-online.target
+Wants=network-online.target
+
+# Use the proxy group for HTTP and a separate group for inventory access.
 [Service]
 Type=simple
 User=artimes-web
-Group=artimes-web
+Group=artimes-http
+SupplementaryGroups=artimes-web
+RuntimeDirectory=artimes-web
+RuntimeDirectoryMode=0750
 ExecStart=/opt/artimes/current/.venv/bin/python -EsB /opt/artimes/current/web.py
 Restart=on-failure
+
+# The web process needs local sockets and interface information only.
 NoNewPrivileges=yes
 PrivateDevices=yes
 PrivateTmp=yes
@@ -19,9 +28,8 @@ ProtectSystem=strict
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
-RestrictAddressFamilies=AF_UNIX AF_INET
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
 IPAddressDeny=any
-IPAddressAllow=localhost
 CapabilityBoundingSet=
 UMask=0077
 
