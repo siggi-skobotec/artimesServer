@@ -6,7 +6,7 @@ Phase 1a–1e freigegeben. Spätere Schritte benötigen gesonderte Freigaben. Je
 
 Ziel ist die lokale Installation mit anschließender Browseransicht. Ausschließlich isolierte Linux-VM für Installations- und Integrationstests, echte lesende Inventarisierung, synthetische Daten nur in Tests, kein realer Zielserver und keine Datenträgeränderungen. Kein externes Repository und keine automatische Aktualisierung.
 
-**Stand** · Implementierung vorhanden, [lokale Testergebnisse und offene praktische Abnahme](docs/phase1.md). Die Tabelle nennt Abnahmekriterien, keine bereits erfolgte Ubuntu-Freigabe.
+**Stand** · Implementierung vorhanden, [lokale Testergebnisse und offene praktische Abnahme](phase1.md). Die Tabelle nennt Abnahmekriterien, keine bereits erfolgte Ubuntu-Freigabe.
 
 | Schritt | Umfang | Abnahme |
 |---|---|---|
@@ -50,4 +50,4 @@ Die lesenden Teile der Schritte 5–8 sind bereits Bestandteil von Phase 1. Dort
 
 ArtimesMaster, Serienimage, konkrete Anwendungsinstallation und spätere LTS-Migration werden separat geplant. Keine Veröffentlichung oder Lizenzentscheidung mit diesen Schritten verbinden.
 
-Spätere Produktionsfreigabe nur nach [Netz- und Domainprüfung](docs/netz.md). Kein App-Shop, Master, Serienimage oder automatischer Rollback in Phase 1.
+Spätere Produktionsfreigabe nur nach [Netz- und Domainprüfung](netz.md). Kein App-Shop, Master, Serienimage oder automatischer Rollback in Phase 1.

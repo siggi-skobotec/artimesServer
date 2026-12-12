@@ -9,9 +9,9 @@ Ausgangsbestand waren 15 Dateien im Arbeitsbereich. In artimesServer befanden si
 | Bereich | Geänderte oder neue Dateien |
 |---|---|
 | Regeln und Dokumentation | AGENTS.md im Arbeitsbereich und im Projekt, README.md, ROADMAP.md, FEASIBILITY.md, docs/anforderungen.md, docs/betrieb.md, docs/netz.md und dieser Bericht |
-| Installation | install.sh, requirements.txt, .gitattributes, .gitignore, artimes-rctrl.service, artimes-web.service |
-| Lokaler Dienst | daemon.py, inventory.py, artimesctl, cli.py |
-| Anmeldung und Browser | auth.py, web.py, dashboard.tpl, style.css |
+| Installation | install.sh, src/requirements.txt, .gitattributes, .gitignore, systemd/artimes-rctrl.service, systemd/artimes-web.service |
+| Lokaler Dienst | src/daemon.py, src/inventory.py, src/artimesctl, src/cli.py |
+| Anmeldung und Browser | src/auth.py, src/web.py, src/dashboard.tpl, src/style.css |
 | Tests | tests/test_installer.py, tests/test_phase1.py, tests/lab.sh |
 
 ## Architektur und praktische Grenzen

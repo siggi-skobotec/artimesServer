@@ -4,7 +4,7 @@ Nur auf ausdrücklich vorgesehenem Ubuntu Server 26.04.x mit systemd, administra
 
 ## Installation
 
-Im Projektverzeichnis ausführen. Die erste Zeile prüft ausschließlich, auch ohne Argument erfolgt nur die Prüfung. Erst die zweite Zeile richtet das System ein.
+Für den [Download von GitHub](../README.md#installation) zuerst den vollständigen Quellstand beziehen. Das einzelne Skript lädt mit `bash install.sh --download` den Branch `main` ohne sudo in den neuen Ordner `artimesServer`. Die folgenden Befehle im vollständigen Projektverzeichnis ausführen. Der erste Befehl prüft nur die Voraussetzungen. Ohne Argument erfolgt ebenfalls nur die Prüfung. Erst die zweite Zeile richtet das System ein.
 
 ```bash
 sudo bash install.sh --check

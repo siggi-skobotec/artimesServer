@@ -21,7 +21,9 @@ CHECK = (CHECK.replace("EUID", "TEST_UID")
          .replace("/etc/systemd/system", "tests/absent-units")
          .replace("/run/artimes", "tests/absent-run")
          .replace("/usr/local/bin/artimesctl", "tests/absent-cli")
-         .replace("[[ -e .git ]]", "[[ -e tests/absent-git ]]"))
+         .replace("[[ -e .git ]]", "[[ -e tests/absent-git ]]")
+         .replace("! -e .git ]]", "! -e tests/absent-git ]]")
+         .replace("${0##*/}", "install.sh"))
 MOCK = r"""
 dirname() { echo .; }
 grep() { [[ $TEST_OS == ubuntu ]]; }
@@ -35,7 +37,8 @@ apt-get() { exit 99; }
 flock() { exit 99; }
 stat() { exit 99; }
 useradd() { exit 99; }
-cmp() { exit 99; }
+git() { [[ $* == 'clone --single-branch --branch main -- https://github.com/siggi-skobotec/artimesServer.git artimesServer' ]]; }
+cmp() { [[ $* == '-s -- install.sh artimesServer/install.sh' ]]; }
 install() { exit 99; }
 id() { exit 99; }
 readlink() { exit 99; }
@@ -45,13 +48,14 @@ readlink() { exit 99; }
 @unittest.skipUnless(BASH, "Bash required")
 class Installer(unittest.TestCase):
     def run_check(self, *args, uid="0", system="ubuntu", listener=""):
-        return subprocess.run([BASH, "--noprofile", "--norc", "-c", MOCK + CHECK, "install.sh", *args],
+        return subprocess.run([BASH, "--noprofile", "--norc", "-s", "--", *args],
+                              input=MOCK + CHECK,
                               cwd=ROOT, env=dict(os.environ, TEST_UID=uid, TEST_OS=system,
                                                  LISTENER=listener), encoding="utf-8",
                               errors="replace", timeout=15, capture_output=True)
 
     def test_syntax(self):
-        for file in ("install.sh", "artimesctl", "tests/lab.sh"):
+        for file in ("install.sh", "src/artimesctl", "tests/lab.sh"):
             subprocess.run([BASH, "-n", file], cwd=ROOT, check=True)
 
     def test_default_only_checks(self):
@@ -59,6 +63,22 @@ class Installer(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("127.0.0.1:8443", result.stdout)
         self.assertIn("Nachzuinstallieren", result.stdout)
+
+    def test_download_without_privileges(self):
+        self.assertNotEqual(self.run_check("--download").returncode, 0)
+        result = self.run_check("--download", uid="1000")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("sudo bash install.sh --check", result.stdout)
+        self.assertNotIn("Nachzuinstallieren", result.stdout)
+
+    def test_release_paths(self):
+        names = SCRIPT.split("\nfiles=(", 1)[1].split(")", 1)[0].split()
+        self.assertTrue(all((ROOT / path).is_file() for path in names))
+        flat = {Path(path).name for path in names}
+        self.assertEqual(len(names), len(flat))
+        self.assertTrue({"artimesctl", "cli.py", "daemon.py", "web.py", "dashboard.tpl",
+                         "style.css", "requirements.txt", "artimes-rctrl.service",
+                         "artimes-web.service", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"} <= flat)
 
     def test_port(self):
         result = self.run_check("--check", "--port", "9090")

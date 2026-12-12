@@ -31,5 +31,6 @@ Die Datei LICENSE enthält die vollständige GNU GPL Version 3.
 Die Lizenzwahl gilt für den eigenen Quellcode, die Installations- und
 Testdateien, die Weboberfläche und die eigene Projektdokumentation.
 Fremdsoftware und wiedergegebene Lizenztexte behalten ihre jeweiligen
-Urheberrechts- und Lizenzbestimmungen. Siehe THIRD_PARTY_NOTICES.md.
+Urheberrechts- und Lizenzbestimmungen. Siehe docs/THIRD_PARTY_NOTICES.md im Quellbaum bzw.
+THIRD_PARTY_NOTICES.md im installierten Stand.
 Dieser Hinweis fügt der GNU GPL keine weiteren Bedingungen hinzu.

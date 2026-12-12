@@ -11,16 +11,26 @@ mode=--check
 port=''
 while (($#)); do
     case "$1" in
-        --check|--install|--update|--fetch)
+        --check|--install|--update|--fetch|--download)
             [[ -z ${chosen:-} ]] || fail "Nur einen Modus auswählen"
             chosen=yes
             mode=$1 ;;
         --port) shift; (($#)) || fail "Port fehlt"; port=$1 ;;
-        *) fail "Aufruf: bash install.sh [--check|--install|--fetch|--update] [--port ZAHL]" ;;
+        *) fail "Aufruf: bash install.sh [--check|--install|--update|--fetch|--download] [--port ZAHL]" ;;
     esac
     shift
 done
 cd -P -- "$(dirname -- "$0")"
+if [[ $mode == --download ]]; then
+    ((EUID != 0)) || fail "Download ohne sudo ausführen"
+    [[ -z $port ]] || fail "Port erst bei der Installation angeben"
+    [[ ! -e artimesServer && ! -L artimesServer && ! -e .git ]] || fail "Bitte ein neues Downloadverzeichnis verwenden"
+    command -v git >/dev/null || fail "Für den Download Git installieren"
+    git clone --single-branch --branch main -- https://github.com/siggi-skobotec/artimesServer.git artimesServer
+    cmp -s -- "${0##*/}" artimesServer/install.sh || fail "Der Installer auf main weicht vom Download ab. Vor der Installation beide Stände prüfen."
+    echo "Quelle in artimesServer prüfen, dann dort sudo bash install.sh --check ausführen."
+    exit 0
+fi
 if [[ $mode == --fetch ]]; then
     ((EUID != 0)) || fail "Git-Abruf nur als Eigentümer des Arbeitsbaums ohne sudo"
     [[ -e .git && $(git branch --show-current) == main ]] || fail "Lokaler Git-Branch main erforderlich"
@@ -37,7 +47,12 @@ base=/opt/artimes
 etc=/etc/artimes
 units=/etc/systemd/system
 services=(artimes-rctrl.service artimes-web.service)
-files=(LICENSE NOTICE THIRD_PARTY_NOTICES.md install.sh requirements.txt cli.py auth.py inventory.py daemon.py web.py dashboard.tpl style.css artimesctl artimes-rctrl.service artimes-web.service)
+files=(LICENSE NOTICE docs/THIRD_PARTY_NOTICES.md install.sh
+       src/requirements.txt src/cli.py src/auth.py src/inventory.py src/daemon.py
+       src/web.py src/dashboard.tpl src/style.css src/artimesctl
+       systemd/artimes-rctrl.service systemd/artimes-web.service)
+# Keep the installed layout stable for existing systemd units and recovery.
+release_files=("${files[@]##*/}")
 installed() { [[ $(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null) == installed ]]; }
 safe_dir() {
     [[ -d $1 && ! -L $1 && $(stat -c %u "$1") == 0 ]] || fail "Fremder Pfad: $1"
@@ -58,7 +73,7 @@ for pkg in ubuntu-desktop ubuntu-desktop-minimal kubuntu-desktop xubuntu-desktop
     if installed "$pkg"; then fail "Desktopprofil erkannt: $pkg"; fi
 done
 for file in "${files[@]}"; do
-    [[ -s $file && -f $file && ! -L $file ]] || fail "Lokale Quelldatei fehlt oder unsicher: $file"
+    [[ -s $file && -f $file && ! -L $file ]] || fail "Quelldatei fehlt oder unsicher: $file. Bei Einzel-Download zuerst bash install.sh --download ohne sudo ausführen."
 done
 if [[ $mode != --check ]]; then
     exec 9</opt
@@ -121,8 +136,9 @@ done
 if ((${#missing[@]})); then echo "Nachzuinstallieren: ${missing[*]}"; fi
 for file in "${services[@]}" artimesctl; do
     dest="$units/$file"
-    if [[ $file == artimesctl ]]; then dest=/usr/local/bin/artimesctl; fi
-    if [[ -e $dest ]] && ! cmp -s "$file" "$dest"; then
+    source_file="systemd/$file"
+    if [[ $file == artimesctl ]]; then dest=/usr/local/bin/artimesctl; source_file=src/artimesctl; fi
+    if [[ -e $dest ]] && ! cmp -s "$source_file" "$dest"; then
         [[ $mode == --update && -f $base/current/$file ]] && cmp -s "$base/current/$file" "$dest" || fail "Lokale Änderung: $dest"
     fi
 done
@@ -138,7 +154,8 @@ if [[ -e .git ]]; then
         [[ -z $changes ]] || fail "Lokale Git-Änderungen zuerst sichern"
     fi
 fi
-digest=$(sha256sum "${files[@]}" | sha256sum | cut -d' ' -f1)
+file_digest() { sha256sum "$@" | cut -d' ' -f1 | sha256sum | cut -d' ' -f1; }
+digest=$(file_digest "${files[@]}")
 release="$base/releases/$digest-$revision"
 if [[ $mode == --install && -L $base/current && $(readlink -f "$base/current") != "$release" ]]; then
     fail "Abweichender Stand. Nach Prüfung gezielt --update verwenden."
@@ -167,10 +184,10 @@ safe_dir "$release"
 if [[ ! -e $release/MANIFEST ]]; then
     install -m 644 "${files[@]}" "$release/"
     printf '%s\n' "$revision" > "$release/REVISION"
-    (cd "$release" && sha256sum "${files[@]}" REVISION > MANIFEST)
+    (cd "$release" && sha256sum "${release_files[@]}" REVISION > MANIFEST)
 fi
 check_release "$release"
-[[ $(cd "$release" && sha256sum "${files[@]}" | sha256sum | cut -d' ' -f1) == "$digest" ]] || fail "Quelle während Installation verändert"
+[[ $(cd "$release" && file_digest "${release_files[@]}") == "$digest" ]] || fail "Quelle während Installation verändert"
 python="$release/.venv/bin/python"
 if [[ ! -f $release/.ready ]]; then
     python3 -I -m venv "$release/.venv"

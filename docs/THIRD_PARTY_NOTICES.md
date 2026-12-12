@@ -1,10 +1,10 @@
 # Fremdsoftware und Lizenzprüfung · ArtimesServer v0.1
 
-Prüfstand 12. Dezember 2026 für die Veröffentlichung der eigenen Quellen unter [GPL-3.0-or-later](NOTICE). Das Quellpaket enthält keine Wheels, virtuellen Umgebungen oder Ubuntu-Pakete. Für die verwendeten Python-Laufzeitpakete ist kein offensichtlicher Konflikt mit GPLv3 erkennbar. Diese Einschätzung bezieht sich auf die angegebenen Versionen und ihre aktuelle Verwendung. Die Lizenztexte der Fremdsoftware bleiben maßgeblich.
+Prüfstand 12. Dezember 2026 für die Veröffentlichung der eigenen Quellen unter [GPL-3.0-or-later](../NOTICE). Das Quellpaket enthält keine Wheels, virtuellen Umgebungen oder Ubuntu-Pakete. Für die verwendeten Python-Laufzeitpakete ist kein offensichtlicher Konflikt mit GPLv3 erkennbar. Diese Einschätzung bezieht sich auf die angegebenen Versionen und ihre aktuelle Verwendung. Die Lizenztexte der Fremdsoftware bleiben maßgeblich.
 
 ## Direkte und indirekte Python-Abhängigkeiten
 
-Geprüft wurden [requirements.txt](requirements.txt), Python-Importe einschließlich der Tests, Systemaufrufe und die METADATA-, Lizenz- und Quelldateien der eingesetzten Wheels. Beide Wheel-Hashes stimmen mit den Projektvorgaben und den öffentlichen PyPI-Metadaten überein. Originaltexte aus den Wheels folgen unten.
+Geprüft wurden [requirements.txt](../src/requirements.txt), Python-Importe einschließlich der Tests, Systemaufrufe und die METADATA-, Lizenz- und Quelldateien der eingesetzten Wheels. Beide Wheel-Hashes stimmen mit den Projektvorgaben und den öffentlichen PyPI-Metadaten überein. Originaltexte aus den Wheels folgen unten.
 
 | Herkunft | Lizenz und Funktion | Bei Weitergabe beachten |
 |---|---|---|

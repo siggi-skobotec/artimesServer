@@ -1,6 +1,6 @@
 # ArtimesServer v0.1 – Machbarkeit der zusammengeführten Architektur
 
-**12.12.2026 · Technisch realisierbar, noch keine Betriebsfreigabe.** [Testergebnisse und Abnahmegrenzen von Phase 1](docs/phase1.md). Die folgenden Bewertungen zu öffentlichem HTTPS, LAN und automatischen Updates betreffen spätere Phasen.
+**12.12.2026 · Technisch realisierbar, noch keine Betriebsfreigabe.** [Testergebnisse und Abnahmegrenzen von Phase 1](phase1.md). Die folgenden Bewertungen zu öffentlichem HTTPS, LAN und automatischen Updates betreffen spätere Phasen.
 
 Ein Installationsweg, ein Softwarestand und ein lokaler Verwaltungsdienst genügen. Die Hauptverantwortung für sichere Erstidentität und Reparatur liegt jetzt beim Installer. Der später im LAN erreichbare Webdienst erweitert die Angriffsfläche. Die größten Datenrisiken bleiben Geräteverwechslung, der Verlust eines single-Pools und Fehlstarts bei fehlenden Mounts.
 
@@ -29,12 +29,12 @@ Gleich bewertete Teilanforderungen stehen zusammen. **D** bedeutet direkt umsetz
 
 ## 2 · Installation, Zugriffsgrenzen und Recovery
 
-Konkrete Reihenfolge in [Betrieb](docs/betrieb.md), Funktionsumfang in [Fachanforderungen](docs/anforderungen.md). Bash beschränkt sich auf die Einrichtung. Daemon und Webdienst können geprüfte Python-Module im selben Release nutzen. Die CLI ist ein lokaler Client. Keine zusätzliche Infrastruktur erforderlich.
+Konkrete Reihenfolge in [Betrieb](betrieb.md), Funktionsumfang in [Fachanforderungen](anforderungen.md). Bash beschränkt sich auf die Einrichtung. Daemon und Webdienst können geprüfte Python-Module im selben Release nutzen. Die CLI ist ein lokaler Client. Keine zusätzliche Infrastruktur erforderlich.
 
 | Anforderung | Urteil | Begründung und Entwurf |
 |---|---|---|
 | Direkter Einstieg mit wget und install.sh | E | Ohne Artimes-Vorinstallation möglich. Erst die Datei prüfen, dann privilegiert starten. Ubuntu empfiehlt [apt-get für Skripte](https://documentation.ubuntu.com/server/how-to/software/package-management/). Abbruch bei Paketfehler, unklarer Edition oder Fremdbestand. |
-| Lokaler Entwicklungsstand ohne Codeberg | D | [Git-Bundle](https://git-scm.com/docs/git-bundle) oder kontrollierter lokaler Checkout in isolierter VM. Abhängigkeiten über Ubuntu-Paketquelle oder bereitgestellten Bestand. |
+| Lokaler Entwicklungsstand ohne GitHub | D | [Git-Bundle](https://git-scm.com/docs/git-bundle) oder kontrollierter lokaler Checkout in isolierter VM. Abhängigkeiten über Ubuntu-Paketquelle oder bereitgestellten Bestand. |
 | Gemeinsame virtuelle Umgebung | D | [venv](https://docs.python.org/3/library/venv.html) am endgültigen Pfad mit Ubuntu-Python erzeugen. Root besitzt Code und venv. Webprozess darf keine importierbare Datei ändern. [Paket-Hashes](https://pip.pypa.io/en/stable/topics/secure-installs/) und feste Versionen prüfen. Keine Paketinstallation durch Dienste beim Start. |
 | Zwei unabhängig überwachte systemd-Dienste | D | [systemd-Ausführungskontext](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html) trennt Benutzer und Rechte. Webdienst ohne sudo und Gerätezugriff. Gemeinsame venv ist eine gemeinsame Fehlerquelle. Beide Prozesse vor Wechsel testen. |
 | Unix-Socket für Web und CLI | D | [SO_PEERCRED](https://man7.org/linux/man-pages/man7/unix.7.html) liefert lokale Prozessidentität. Dateirechte und erlaubte Operationen je UID prüfen. Keine Netzwerk-API des Daemons. |
@@ -104,7 +104,7 @@ Persistente Engine-Daten, Volumes, BuildKit, Snapshotter, Images, Layer, Contain
 
 ## Offene Entscheidungen
 
-- **Phase 1** ist für eine Ubuntu-Server-VM freigegeben. SSH-Tunnel, Bottle und Waitress, lokale Passwortwiederherstellung per CLI. Derzeit keine TLS-Schlüsselverteilung. Für späteren LAN-Betrieb [Caddy und DDNS](docs/netz.md) praktisch qualifizieren.
+- **Phase 1** ist für eine Ubuntu-Server-VM freigegeben. SSH-Tunnel, Bottle und Waitress, lokale Passwortwiederherstellung per CLI. Derzeit keine TLS-Schlüsselverteilung. Für späteren LAN-Betrieb [Caddy und DDNS](netz.md) praktisch qualifizieren.
 - **Vor Änderungen über das Web** Nachweis gegenüber dem Daemon und ggf. zusätzliche lokale Freigabe für destruktive Operationen entscheiden.
 - **Vor Produktivbetrieb** Release-Vertrauen, Datenmigration und Rückfallgrenzen, DUP-Eignung, Reserve, Löschumfang, Backup- und Recovery-Ziele sowie die in der [Roadmap](ROADMAP.md) aufgeführten Betriebsparameter freigeben.
 

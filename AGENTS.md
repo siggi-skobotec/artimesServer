@@ -4,9 +4,9 @@ KISS hat Vorrang. Eine standardisierte Stand-alone-Appliance für Privatpersonen
 
 ## Geltung und Arbeitsweise
 
-- Eigene Quelldateien unter GPL-3.0-or-later mit SPDX-Kennung und Verweis auf [NOTICE](NOTICE) führen. [LICENSE](LICENSE) unverändert erhalten. Fremde Hinweise und Lizenzen bewahren. Bei Abhängigkeitsänderungen auch indirekte Bestandteile prüfen und [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) aktualisieren.
+- Eigene Quelldateien unter GPL-3.0-or-later mit SPDX-Kennung und Verweis auf [NOTICE](NOTICE) führen. [LICENSE](LICENSE) unverändert erhalten. Fremde Hinweise und Lizenzen bewahren. Bei Abhängigkeitsänderungen auch indirekte Bestandteile prüfen und [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md) aktualisieren.
 
-- [Fachanforderungen](docs/anforderungen.md) und [Betriebsregeln](docs/betrieb.md) mitlesen. [Machbarkeit](FEASIBILITY.md) und [Roadmap](ROADMAP.md) trennen Vorschläge, Entscheidungen und Tests. Architekturänderungen abstimmen.
+- [Fachanforderungen](docs/anforderungen.md) und [Betriebsregeln](docs/betrieb.md) mitlesen. [Machbarkeit](docs/FEASIBILITY.md) und [Roadmap](docs/ROADMAP.md) trennen Vorschläge, Entscheidungen und Tests. Architekturänderungen abstimmen.
 - Phase 1a–1e ist freigegeben. Reale Messwerte ausschließlich lesend, Testdaten nur in Tests. Nur lokale Kontoeinrichtung und administrative Passwortwiederherstellung zulassen. Spätere Phasen gesondert freigeben. Keine Installation am N1, destruktiven Eingriffe, Remotes, Veröffentlichung oder Lizenzfestlegung ohne Freigabe. Bestand prüfen, nichts ungefragt überschreiben, im Projektbereich bleiben.
 - Nur Ubuntu Server 26.04.x LTS einschließlich regulärer HWE-Kernel, amd64 und arm64 berücksichtigen. Keine Herstellertreiber oder automatischen Releasewechsel. Hardwarefähigkeiten statt Modelllisten prüfen.
 - install.sh in einfachem Bash für Einrichtung und Reparatur. Fachlogik in Python aus Ubuntu, modular und testbar, öffentliche Schnittstellen typisieren, Klassen nur bei Nutzen. Standardbibliothek zuerst, notwendige Pakete festlegen und prüfen. venv am Ziel erzeugen, nie kopieren oder versionieren.
