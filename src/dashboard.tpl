@@ -62,6 +62,7 @@
         % issues = report['issues'] if admin else report['incomplete']
         % urgent = sum(s in ('WARNING','FAILED','CRITICAL') for s in states)
         % unknown = states.count('UNKNOWN')
+        % unavailable = states.count('SMART_UNAVAILABLE')
         % root = report['root']
         <div class="intro">
           <div>
@@ -74,12 +75,8 @@
         % if urgent:
           <p role="alert">{{urgent}} Laufwerk(e) mit Warnung oder Fehler. Datensicherung und Zustand prüfen.</p>
         % end
-        % if unknown or issues:
-          <p class="notice">Unvollständige Messwerte · Gesundheitszustand unbekannt bei {{unknown}} Laufwerk(en).
-            % if admin:
-              {{' '.join(issues)}}
-            % end
-          </p>
+        % if report['hidden_alarms']:
+          <p role="alert">Warnung bei ausgeblendeten Laufwerken ({{report['hidden_alarms']}}). Bitte in der Admin-Ansicht prüfen.</p>
         % end
 
         <!-- Common overview for both roles. Missing values remain distinct from zero. -->
@@ -95,7 +92,12 @@
             {{size(root['used'])}} belegt von {{size(root['size'])}}</section>
           <section>
             <small>LAUFWERKE</small>
-            <h2>{{len(states)}} erkannt</h2>{{urgent}} Warnungen · {{unknown}} unbekannt</section>
+            <h2>{{len(states)}} sichtbar</h2>
+            {{urgent}} Warnungen
+            % if unavailable:
+              · {{unavailable}} ohne SMART
+            % end
+          </section>
         </div>
         % if admin:
 
@@ -115,46 +117,94 @@
               </div>
             </dl>
           </section>
-          <h2>Physische Datenträger</h2>
+          <h2 id="disks">Physische Datenträger</h2>
+          <!-- Each bar represents one filesystem, independent of partition size. -->
+          <div class="legend" aria-label="Legende zur Speicherbelegung">
+            <strong>Belegung</strong>
+            <span><i class="used"></i>Belegt</span>
+            <span><i class="free"></i>Frei</span>
+            <span><i class="other"></i>Reserviert / sonstige</span>
+            <span><i class="unmeasured"></i>Keine Einzelmessung</span>
+          </div>
+          % if report['hidden']:
+            <!-- Keep recovery available even when every disk is hidden. -->
+            <details class="excluded">
+              <summary>Ausgeblendete Datenträger ({{len(report['hidden'])}})</summary>
+              % for d in report['hidden']:
+                <form method="post" action="/disks/visibility" class="line">
+                  <input type="hidden" name="csrf" value="{{csrf}}">
+                  <input type="hidden" name="disk" value="{{d['display_key']}}">
+                  <strong>{{d['path']}} · {{d.get('model') or d.get('connection') or 'Datenträger'}} · {{size(d['size'])}}</strong>
+                  <button name="action" value="show">Einblenden</button>
+                </form>
+              % end
+            </details>
+          % end
           % for d in report['disks']:
             % h = d['health']
             % parts = [p for p in d.get('children',[]) if p['type']=='part']
             <section>
               <div class="line">
-                <strong>{{d['path']}} · {{label(d.get('model'))}}</strong>
+                <strong>{{d['path']}} · {{d.get('model') or d.get('connection') or 'Datenträger'}}</strong>
                 % if d['system']:
                   <b class="badge system">SYSTEM · geschützt</b>
                 % end
-                <b class="badge {{h['state']}}">{{h['state']}}</b>
+                <b class="badge {{h['state']}}">{{h['state'].replace('_', ' ')}}</b>
+                % if d['display_key']:
+                  <form method="post" action="/disks/visibility">
+                    <input type="hidden" name="csrf" value="{{csrf}}">
+                    <input type="hidden" name="disk" value="{{d['display_key']}}">
+                    <button class="hide-disk" name="action" value="hide" title="In beiden Webansichten ausblenden">Ausblenden</button>
+                  </form>
+                % end
               </div>
-              <p>{{size(d['size'])}} · {{label(d.get('tran'))}} · {{label(d.get('vendor'))}}</p>
-              % if parts and d['size']:
-                % allocated = sum(p['size'] for p in parts)
-                <svg class="parts" viewBox="0 0 1000 18" preserveAspectRatio="none" role="img" aria-label="Partitionen nach Größe">
-                  <!-- Widths represent relative sizes in the chart, not physical offsets. -->
-                  % offset = 0
-                  % for part in parts:
-                    % width = 1000*part['size']/d['size']
-                    <rect x="{{offset}}" y="0" width="{{width}}" height="18">
-                      <title>{{part['name']}} · {{size(part['size'])}}</title>
-                    </rect>
-                    % offset += width
-                  % end
-                </svg>
-                <small>{{size(allocated)}} partitioniert · Anteile nach Größe</small>
-                <div class="legend">
-                  % for p in parts:
-                    <span>{{p['name']}} · {{size(p['size'])}} · {{p.get('fstype') or 'ohne Typ'}}</span>
+              <p>
+                {{size(d['size'])}}
+                % if d.get('connection') and d.get('model'):
+                  · {{d['connection']}}
+                % end
+                % vendor = (d.get('vendor') or '').strip()
+                % if vendor and vendor.upper() != 'SCSI':
+                  · {{vendor}}
+                % end
+              </p>
+
+              <!-- Equal widths keep even small boot partitions readable.
+                   Only the shading is proportional to filesystem usage. -->
+              % for part in parts or [d]:
+                % usage = filesystem_usage(part)
+                <div class="partition">
+                  <div class="partition-label">
+                    <strong>{{part['name']}} · {{size(part.get('size'))}}</strong>
+                    <span>{{part.get('fstype') or 'ohne Typ'}} {{', '.join(mounts(part))}}</span>
+                    % if usage:
+                      <span class="usage">{{round(usage['widths']['used'])}} % belegt</span>
+                    % end
+                  </div>
+                  % if usage:
+                    <svg class="parts" role="img" aria-label="Belegung {{part['name']}}">
+                      % offset = 0
+                      % for kind,width in usage['widths'].items():
+                        <rect class="{{kind}}" x="{{offset}}%" width="{{width}}%" height="100%"></rect>
+                        % offset += width
+                      % end
+                    </svg>
+                    <div class="partition-values">
+                      {{size(usage['used'])}} belegt · {{size(usage['free'])}} frei
+                      % if usage['other']:
+                        · {{size(usage['other'])}} reserviert / sonstige
+                      % end
+                    </div>
+                  % else:
+                    <div class="parts unmeasured" role="img" aria-label="Keine Einzelmessung für {{part['name']}}"></div>
                   % end
                 </div>
-              % elif d.get('fssize') and d.get('fsused') is not None and d.get('fstype')!='btrfs':
-                <progress aria-label="Belegung" max="{{d['fssize']}}" value="{{d['fsused']}}">
-                </progress>
-              % else:
-                <p>{{d.get('fstype') or 'Keine Partitionen erkannt'}} · Rohkapazität {{size(d['size'])}}</p>
               % end
               <details>
                 <summary>Gerät, Gesundheit und Dateisysteme</summary>
+                % if not d['display_key']:
+                  <p>Ohne eindeutige Geräte- oder Dateisystemkennung lässt sich dieses Laufwerk nicht dauerhaft ausblenden.</p>
+                % end
                 <dl>
                   <div>
                     <dt>Anzeigename</dt>
@@ -230,7 +280,7 @@
             <section>
               <div class="line">
                 <strong>{{v['name']}} · {{v['kind']}}</strong>
-                <b class="badge {{v['state']}}">{{v['state']}}</b>
+                <b class="badge {{v['state']}}">{{v['state'].replace('_', ' ')}}</b>
               </div>
               <p>Mitglieder {{', '.join(v['members'])}} · {{', '.join(v['mounts']) or 'nicht eingehängt'}}</p>
               % if v['size'] and v['used'] is not None:
@@ -242,6 +292,24 @@
                 <summary>Identität</summary>UUID {{label(v['uuid'])}}</details>
             </section>
           % end
+        % end
+
+        <!-- Incomplete observations are informational. Only actual health
+             warnings belong above the overview cards. -->
+        % if unknown or issues:
+          <details class="measurements">
+            <summary>Unvollständige Messwerte</summary>
+            % if unknown:
+              <p>Laufwerke mit unbekanntem Zustand: {{unknown}}</p>
+            % end
+            % if admin:
+              % for issue in issues:
+                <p>{{issue}}</p>
+              % end
+            % elif issues:
+              <p>Einige Systemangaben fehlen.</p>
+            % end
+          </details>
         % end
       % end
     </main>

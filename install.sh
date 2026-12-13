@@ -336,6 +336,16 @@ check_service_paths() {
         fi
     done
 
+    # systemd creates the private state directory for display preferences.
+    # Refuse unrelated directories before systemd can change their ownership.
+    local state=/var/lib/artimes-web
+    reject_link "$state"
+    if [[ -e $state ]]; then
+        [[ -d $base && -d $state ]] || fail "Fremdbestand: $state"
+        [[ $(stat -c '%U:%G:%a' "$state") == artimes-web:artimes-http:700 ]] ||
+            fail "Eigentümer und Rechte des Anzeigeverzeichnisses prüfen: $state"
+    fi
+
     for name in "${services[@]}"; do
         reject_link "$units/$name.d"
         [[ ! -e $units/$name.d ]] || fail "Lokale Unit-Ergänzungen prüfen: $name"

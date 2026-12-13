@@ -45,6 +45,16 @@ sudo systemctl status artimes-rctrl artimes-web caddy
 
 Der Passwortwechsel macht bisherige Sitzungen dieses Kontos ungültig. Verlust des Daemons ergibt eine Diagnose. Browserabbruch und Webausfall dürfen den Daemon nicht stoppen.
 
+## Datenträger in der Webansicht
+
+Als `admin` kannst du unter **Physische Datenträger** einzelne Laufwerke ausblenden. Unter **Ausgeblendete Datenträger** holst du sie mit **Einblenden** zurück. Die Auswahl gilt für beide Konten und bleibt bei Neustarts und Updates erhalten. Sie ändert nur die Darstellung. Der Inventardienst erfasst weiterhin alle Laufwerke. Echte Warnungen bleiben sichtbar, auch bei ausgeblendeten Geräten.
+
+Der Webdienst speichert die Auswahl in `/var/lib/artimes-web/hidden-disks`. Für die Zuordnung verwendet er einen Prüfwert aus Gerätekennung, Modell und Kapazität. Fehlt die Gerätekennung, nutzt er die verfügbaren Dateisystem-UUIDs. Bei fehlender oder mehrdeutiger Zuordnung bleibt der Datenträger sichtbar. Ein neuer Linux-Gerätename allein ändert die Zuordnung nicht.
+
+**SMART UNAVAILABLE** bedeutet, dass SMART auf diesem Laufwerk oder über den verwendeten Adapter nicht verfügbar ist. Der gelbe Hinweis zählt nicht als Laufwerkswarnung. Bei einem unklaren Messfehler bleibt der Zustand **UNKNOWN**. Ergänzende Hinweise stehen unter **Unvollständige Messwerte** am Seitenende.
+
+Die Systemlaufwerke stehen zuerst. Alle Partitionsbalken sind gleich breit. Ihre Farben zeigen die Belegung des jeweiligen Dateisystems. Dunkelgrün steht für belegt, Hellgrün für frei und Graublau für den übrigen, etwa reservierten Platz. Schraffierte Balken kennzeichnen fehlende Einzelmessungen. Die Belegung gemeinsamer Speicher steht unter **Logische Speicher & Verbünde**.
+
 ## Dienste und Grenzen
 
 Das Ubuntu-Paket caddy aus universe läuft als eigener Dienst. Der Installer reserviert den Caddy-Dienst per systemd-Ergänzung vor der Paketinstallation und übernimmt keine bestehende fremde Einrichtung. Die generierte Datei /run/artimes-https/Caddyfile gilt nur bis zum nächsten Start. Änderungen an /etc/caddy/Caddyfile wirken in dieser Konfiguration nicht. Der Proxy erhält über die Gruppe artimes-http nur Zugriff auf /run/artimes-web/http.sock. Zertifikatsschlüssel bleiben bei Caddy. Der Verwaltungsdaemon besitzt einen getrennten Socket.

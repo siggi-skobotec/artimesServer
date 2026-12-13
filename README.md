@@ -2,7 +2,7 @@
 
 ArtimesServer zeigt Systeminformationen, Datenträger und deren Gesundheitszustand im Browser an.
 
-**Der Prototyp ist nur für Testserver vorgesehen.** Die Weboberfläche bietet ausschließlich Lesezugriff.
+**Der Prototyp ist nur für Testserver vorgesehen.** Die Weboberfläche liest System- und Laufwerksdaten aus. Sie verändert keine Datenträger.
 
 ## Installation
 
@@ -44,6 +44,10 @@ Lege für beide Webkonten je ein Passwort mit 10 bis 256 Zeichen fest. Die Einga
 Caddy erstellt zunächst ein lokales Zertifikat. Falls der Browser warnt, [prüfe das Zertifikat vor der Anmeldung](docs/betrieb.md#zugriff). Für einen eigenen Domainnamen unterstützt Caddy [Let’s Encrypt](docs/netz.md#domain-einrichten).
 
 **Zugriffsschutz:** Der Managementport ist auf allen Netzwerkschnittstellen erreichbar. Wenn du nur lokalen Zugriff möchtest, sperre eingehende Internetverbindungen auf diesen Port für IPv4 und IPv6 in der Firewall.
+
+## Datenträger ausblenden
+
+Klicke als `admin` unter **Physische Datenträger** beim gewünschten Laufwerk auf **Ausblenden**. Die Auswahl gilt für beide Konten. Unter **Ausgeblendete Datenträger** kannst du das Laufwerk wieder einblenden.
 
 ## Aktualisieren
 

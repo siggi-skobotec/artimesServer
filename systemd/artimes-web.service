@@ -16,6 +16,10 @@ Group=artimes-http
 SupplementaryGroups=artimes-web
 RuntimeDirectory=artimes-web
 RuntimeDirectoryMode=0750
+# Keep display preferences outside the release. Only the web account can
+# access this directory, even though Caddy shares the HTTP socket group.
+StateDirectory=artimes-web
+StateDirectoryMode=0700
 ExecStart=/opt/artimes/current/.venv/bin/python -EsB /opt/artimes/current/web.py
 Restart=on-failure
 

@@ -8,6 +8,7 @@ import json
 import os
 import socket
 import sys
+import tempfile
 import threading
 from pathlib import Path
 import re
@@ -64,6 +65,27 @@ class Inventory(unittest.TestCase):
         self.assertGreaterEqual(len(report["issues"]), 2)
         self.assertEqual(report["root"], {"size":10240, "free":4096, "used":5120})
 
+    def test_connections(self):
+        # An enclosure can translate USB into SCSI, whereas a native SCSI
+        # controller must retain its own label.
+        self.assertIn("SUBSYSTEMS", inv.COLUMNS.split(","))
+        disk = dict(kname="sdb", tran="scsi", subsystems="block:scsi:usb:pci")
+        self.assertEqual(inv.connection_label(disk), "USB")
+        self.assertEqual(inv.connection_label(dict(disk, subsystems="block:scsi:pci")), "SCSI")
+        with patch("inventory.read", side_effect=["MMC", "0", "SD", ""]):
+            self.assertEqual(inv.connection_label(dict(kname="mmcblk0")), "eMMC")
+            self.assertEqual(inv.connection_label(dict(kname="mmcblk1")), "SD")
+            self.assertEqual(inv.connection_label(dict(kname="mmcblk2")), "MMC")
+
+    def test_usage_boundaries(self):
+        empty = dict(fssize=100, fsused=0, fsavail=100)
+        self.assertEqual(web.filesystem_usage(empty)["widths"]["free"], 100)
+        full = dict(empty, fsused=100, fsavail=0)
+        self.assertEqual(web.filesystem_usage(full)["widths"]["used"], 100)
+        for invalid in (dict(empty, fssize=0), dict(empty, fsavail=None),
+                        dict(empty, fsused=1), dict(empty, fstype="btrfs")):
+            self.assertIsNone(web.filesystem_usage(invalid))
+
     def test_graph(self):
         data = fixture()
         self.assertEqual(len(data["disks"]), 3)
@@ -79,6 +101,11 @@ class Inventory(unittest.TestCase):
             ({"smart_status": {"passed": True}}, 0, "HEALTHY"),
             ({"smart_status": {"passed": True}}, 2, "UNKNOWN"),
             ({"smart_status": {"passed": False}}, 8, "FAILED"),
+            ({"smart_support": {"available": False}}, 2, "SMART_UNAVAILABLE"),
+            ({"smart_support": {"available": False}}, 8, "FAILED"),
+            ({"smart_support": {"available": False}}, 64, "WARNING"),
+            ({"smartctl": {"messages": [{"string": "Unknown USB bridge"}]}}, 2, "SMART_UNAVAILABLE"),
+            ({"smartctl": {"messages": [{"string": "Permission denied"}]}}, 2, "UNKNOWN"),
             ({"nvme_smart_health_information_log": {"critical_warning": 1}}, 0, "CRITICAL"),
             ({"nvme_smart_health_information_log": {"media_errors": 4}}, 0, "WARNING"),
             ({"ata_smart_attributes":{"table":[{"id":197,"name":"pending","raw":{"value":1}}]}},0,"WARNING")
@@ -86,6 +113,17 @@ class Inventory(unittest.TestCase):
             with self.subTest(state=expected):
                 self.assertEqual(inv.health(info, code)["state"], expected)
         self.assertEqual(inv.health({}, -1, "0x0b 0x02")["state"], "CRITICAL")
+
+    def test_display_identity(self):
+        # A USB filesystem is a fallback when a device lacks a serial number.
+        disk = dict(type="disk", name="sda", size=4096, children=[
+            dict(type="part", uuid="usb-filesystem")])
+        key = inv.display_key(disk)
+        self.assertTrue(key)
+        self.assertEqual(key, inv.display_key(dict(disk, name="sdc")))
+        self.assertFalse(inv.display_key(dict(disk, children=[])))
+        copies = web.display_disks({"disks": [disk, dict(disk, name="sdb")]})
+        self.assertTrue(all(not d["display_key"] for d in copies))
 
     def test_missing(self):
         with patch("inventory.subprocess.run", side_effect=FileNotFoundError):
@@ -292,7 +330,11 @@ class Browser(unittest.TestCase):
         mock = patch("auth.accounts", return_value=self.data)
         self.addCleanup(mock.stop)
         mock.start()
-        self.app = web.create_app(8443, fixture)
+        # Never consult or alter real server preferences during tests.
+        sandbox = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent)
+        self.addCleanup(sandbox.cleanup)
+        self.preferences = Path(sandbox.name) / "hidden-disks"
+        self.app = web.create_app(8443, fixture, preferences=self.preferences)
         self.cookie = ""
         self.origin = "https://127.0.0.1:8443"
 
@@ -351,7 +393,85 @@ class Browser(unittest.TestCase):
         self.assertNotIn("<script>", self.body)
         self.assertEqual(self.headers["cache-control"], "no-store")
         self.assertNotIn(self.password, self.body)
-        self.assertIn("<rect", self.body)
+        self.assertIn("parts unmeasured", self.body)
+
+    def test_partition_bars_and_system_first(self):
+        # Put a USB disk first in discovery order and give its filesystem
+        # a different size from its partition to check the denominator.
+        report = fixture()
+        part = dict(name="sdb1", type="part", size=2000, fstype="ext4",
+                    fssize=1000, fsused=600, fsavail=350)
+        usb = dict(name="sdb", kname="sdb", path="/dev/sdb", type="disk",
+                   size=2500, model="External", vendor="SCSI", tran="scsi",
+                   subsystems="block:scsi:usb:pci", children=[part])
+        disks, _ = inv.classify([usb], set(), lambda _: inv.health({}, -1))
+        report["disks"].insert(0, disks[0])
+        self.app = web.create_app(8443, lambda: report, preferences=self.preferences)
+        self.login("admin")
+        self.assertLess(self.body.index("/dev/vda"), self.body.index("/dev/sdb"))
+        self.assertIn("USB", self.body)
+        self.assertNotIn("SCSI", self.body)
+        self.assertIn("Legende zur Speicherbelegung", self.body)
+        self.assertIn("60 % belegt", self.body)
+        self.assertIn('<rect class="used" x="0%" width="60.0%"', self.body)
+        self.assertIn('<rect class="free" x="60.0%" width="35.0%"', self.body)
+        self.assertIn('<rect class="other" x="95.0%" width="5.0%"', self.body)
+
+    def test_hide_and_restore_usb(self):
+        report = fixture()
+        stick = dict(type="disk", name="sdd", kname="sdd", path="/dev/sdd",
+                     size=4_000_000_000, model="USB Stick", serial="USB-SERIAL")
+        drives, _ = inv.classify([stick], set(), lambda _: inv.health(
+            {"smart_support": {"available": False}}, 2))
+        report["disks"].extend(drives)
+        self.app = web.create_app(8443, lambda: report, preferences=self.preferences)
+        self.login("admin")
+        self.assertIn("SMART UNAVAILABLE", self.body)
+        self.assertIn("4 sichtbar", self.body)
+        self.assertGreater(self.body.index("Unvollständige Messwerte"),
+                           self.body.index("Logische Speicher"))
+
+        key = inv.display_key(stick)
+        self.assertIn(f'name="disk" value="{key}"', self.body)
+        path = "/disks/visibility"
+        form = dict(csrf=self.token(), action="hide", disk=key)
+        self.assertEqual(self.call(path, dict(form, csrf="bad")), 403)
+        self.assertEqual(self.call(path, dict(form, disk="stale")), 409)
+        self.assertFalse(self.preferences.exists())
+        self.assertEqual(self.call(path, form), 303)
+        self.assertEqual(self.call("/"), 200)
+        self.assertIn("3 sichtbar", self.body)
+        self.assertNotIn("USB-SERIAL", self.body)
+        self.assertNotIn("SMART UNAVAILABLE", self.body)
+        self.assertIn("Ausgeblendete Datenträger (1)", self.body)
+        self.assertEqual(len(report["disks"]), 4)
+
+        # Restart the app, change the device path, and verify both roles.
+        stick.update(name="sde", path="/dev/sde")
+        self.app = web.create_app(8443, lambda: report, preferences=self.preferences)
+        self.login("user")
+        self.assertIn("3 sichtbar", self.body)
+        self.assertNotIn(key, self.body)
+        token = self.token()
+        self.assertEqual(self.call(path, dict(form, csrf=token, action="show")), 403)
+        self.assertEqual(self.call("/logout", {"csrf": token}), 303)
+        self.login("admin")
+        self.assertIn("/dev/sde", self.body)
+        self.assertIn("Einblenden", self.body)
+        self.assertEqual(self.call(path, dict(form, csrf=self.token(), action="show")), 303)
+        self.assertEqual(self.call("/"), 200)
+        self.assertIn("4 sichtbar", self.body)
+        self.assertIn("USB-SERIAL", self.body)
+
+    def test_hidden_member_keeps_alarm(self):
+        report = fixture()
+        report["disks"][1]["identity"] = "warning-device"
+        key = inv.display_key(report["disks"][1])
+        result = web.display_report(report, {key})
+        self.assertEqual(result["hidden_alarms"], 1)
+        self.assertEqual(result["volumes"][1]["members"], ["vdc"])
+        self.assertEqual(result["volumes"][1]["state"], "WARNING")
+        self.assertEqual(report["volumes"][1]["members"], ["vdb", "vdc"])
 
     def test_logout(self):
         self.login("user")

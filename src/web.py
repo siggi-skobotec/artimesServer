@@ -3,7 +3,7 @@
 # See NOTICE for attribution and LICENSE for the license terms.
 """Management application behind the local Caddy HTTPS listener."""
 
-from collections import deque
+from collections import Counter, deque
 import hmac
 import os
 from pathlib import Path
@@ -17,7 +17,7 @@ from waitress import serve
 import auth
 from daemon import status
 from https_config import domain_name, local_names
-from inventory import HERE, mounts, walk
+from inventory import HERE, display_key, mounts, walk
 
 
 def size(value: int | None) -> str:
@@ -36,6 +36,28 @@ def label(value) -> str:
     return "Unbekannt" if value is None or value == "" else str(value)
 
 
+def filesystem_usage(node: dict) -> dict | None:
+    """Return measured byte counts and bar widths for one filesystem."""
+    # Shared volumes can span several partitions. Their totals belong in the
+    # volume section and must not be attributed to each individual member.
+    if node.get("fstype") in ("btrfs", "linux_raid_member", "zfs_member", "LVM2_member"):
+        return None
+
+    total = node.get("fssize")
+    used = node.get("fsused")
+    free = node.get("fsavail")
+    if not all(isinstance(value, int) for value in (total, used, free)):
+        return None
+    if total <= 0 or used < 0 or free < 0 or used + free > total:
+        return None
+
+    # Some filesystems reserve blocks. Never present those bytes as available.
+    other = total - used - free
+    widths = {"used": 100 * used / total, "free": 100 * free / total,
+              "other": 100 * other / total}
+    return dict(used=used, free=free, other=other, widths=widths)
+
+
 def summary(report: dict) -> dict:
     """Select only fields that ordinary users may see before rendering HTML."""
     return {k: report[k] for k in ("version", "revision", "timestamp", "root")} | {
@@ -43,7 +65,49 @@ def summary(report: dict) -> dict:
         "incomplete": bool(report["issues"])}
 
 
-def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost")) -> Bottle:
+def display_disks(report: dict) -> list[dict]:
+    """Annotate copies, leaving the daemon's full inventory unchanged."""
+    keys = [display_key(disk) for disk in report["disks"]]
+    counts = Counter(keys)
+    disks = []
+    for disk, key in zip(report["disks"], keys):
+        # A cloned USB stick may have the same serial or filesystem UUID.
+        # Show both instead of applying one preference to multiple devices.
+        if counts[key] > 1:
+            key = ""
+        disks.append(dict(disk, display_key=key))
+    return disks
+
+
+def display_report(report: dict, hidden: set[str]) -> dict:
+    """Filter device cards and totals, preserving alarms and shared volume health."""
+    visible = []
+    excluded = []
+    for disk in display_disks(report):
+        if disk["display_key"] and disk["display_key"] in hidden:
+            excluded.append(disk)
+        else:
+            visible.append(disk)
+
+    # Preserve discovery order within each group. All physical members of a
+    # system volume have already been marked by the inventory daemon.
+    visible.sort(key=lambda disk: not disk["system"])
+
+    # Pools with visible members still need their complete health assessment.
+    # Do not expose hidden member names in the visible list.
+    visible_names = {disk["name"] for disk in visible}
+    volumes = []
+    for volume in report["volumes"]:
+        members = [name for name in volume["members"] if name in visible_names]
+        if members:
+            volumes.append(dict(volume, members=members))
+
+    alarms = sum(d["health"]["state"] in ("WARNING", "CRITICAL", "FAILED") for d in excluded)
+    return dict(report, disks=visible, hidden=excluded, hidden_alarms=alarms, volumes=volumes)
+
+
+def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
+               preferences=Path("/var/lib/artimes-web/hidden-disks")) -> Bottle:
     """Build an isolated app with shared session state for its worker threads."""
     app = Bottle()
     hosts = {f"{name}:{port}" for name in names}
@@ -51,6 +115,45 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost")) -> 
     failures = deque()
     lock = RLock()
     page = SimpleTemplate(source=(HERE / "dashboard.tpl").read_text(encoding="utf-8"))
+
+    def hidden_keys() -> set[str]:
+        """A new installation starts with every drive visible."""
+        try:
+            return set(preferences.read_text(encoding="ascii").splitlines())
+        except FileNotFoundError:
+            return set()
+
+    @app.post("/disks/visibility")
+    def visibility():
+        """Only authenticated administrators can change the shared display filter."""
+        entry = csrf()
+        if entry["role"] != "admin":
+            raise HTTPError(403)
+
+        key = request.forms.getunicode("disk", "")
+        action = request.forms.getunicode("action", "")
+        if action not in ("hide", "show"):
+            raise HTTPError(409)
+        try:
+            # Recheck the latest inventory instead of accepting arbitrary keys.
+            disks = display_disks(fetch())
+            if not key or not any(d["display_key"] == key for d in disks):
+                raise HTTPError(409)
+
+            # Serialize concurrent browser changes. Rename within the private
+            # state directory so readers only see complete preference files.
+            with lock:
+                hidden = hidden_keys()
+                if action == "hide":
+                    hidden.add(key)
+                else:
+                    hidden.discard(key)
+                temporary = preferences.with_suffix(".tmp")
+                temporary.write_text("\n".join(sorted(hidden)), encoding="ascii")
+                temporary.replace(preferences)
+        except (OSError, ValueError):
+            raise HTTPError(503)
+        redirect("/#disks", 303)
 
     def same_origin():
         """Require the exact HTTPS origin, including the management port."""
@@ -130,7 +233,8 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost")) -> 
     def render(entry, data=None, message=""):
         """Expose only the chosen report and display helpers to the shared template."""
         return page.render(role=entry["role"], csrf=entry["csrf"], report=data, problem=None,
-                           message=message, size=size, label=label, walk=walk, mounts=mounts)
+                           message=message, size=size, label=label, walk=walk, mounts=mounts,
+                           filesystem_usage=filesystem_usage)
 
     @app.get("/style.css")
     def stylesheet():
@@ -188,8 +292,12 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost")) -> 
         if request.path == "/admin" and entry["role"] != "admin":
             raise HTTPError(403)
         try:
-            report = fetch()
-            return render(entry, report if entry["role"] == "admin" else summary(report))
+            report = display_report(fetch(), hidden_keys())
+            if entry["role"] != "admin":
+                overview_data = summary(report)
+                overview_data["hidden_alarms"] = report["hidden_alarms"]
+                return render(entry, overview_data)
+            return render(entry, report)
         except (OSError, ValueError, KeyError, TypeError):
             response.status = 503
             return render(entry, message="Inventar nicht verfügbar. Verwaltungsdienst prüfen.")
@@ -201,10 +309,12 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost")) -> 
         403: ("Zugriff verweigert", "Für diese Seite benötigen Sie das Webkonto admin."),
         404: ("Seite nicht gefunden", "Prüfen Sie die Adresse oder kehren Sie zur Anmeldung zurück."),
         405: ("Anfrage nicht unterstützt", "Öffnen Sie die Seite erneut über die Anmeldung."),
+        409: ("Datenträger nicht eindeutig", "Aktualisieren Sie die Übersicht und prüfen Sie die Gerätekennung."),
         413: ("Eingabe zu lang", "Kürzen Sie die Eingabe und versuchen Sie es erneut."),
         415: ("Ungültiges Formular", "Öffnen Sie das Formular erneut im Browser."),
         429: ("Zu viele Anfragen", "Bitte warten Sie einige Minuten und versuchen Sie es erneut."),
         500: ("Interner Serverfehler", "Bitte versuchen Sie es später erneut. Prüfen Sie bei wiederholten Fehlern das Protokoll von artimes-web."),
+        503: ("Ansicht nicht gespeichert", "Prüfen Sie den Inventardienst und die Schreibrechte für die Anzeigeeinstellungen."),
     }
 
     def error_page(error):

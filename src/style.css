@@ -143,8 +143,8 @@ header button {
 
 progress {
     width: 100%;
-    accent-color: #008373;
-    height: 15px;
+    accent-color: var(--used);
+    height: 20px;
     display: block;
     margin: 10px 0;
 }
@@ -185,7 +185,7 @@ td,th {
 }
 
 /* Match the health state names emitted by the inventory module. */
-.badge,.legend span {
+.badge {
     font-size: 13px;
     border-radius: 6px;
     padding: 5px 10px;
@@ -206,7 +206,7 @@ td,th {
     color: #194e7d;
 }
 
-[role=alert],.notice {
+[role=alert] {
     padding: 14px;
     border-radius: 8px;
 }
@@ -216,9 +216,37 @@ td,th {
     background: #ffe1e3;
 }
 
-.WARNING,.notice {
+.WARNING,.SMART_UNAVAILABLE {
     background: #ffefcd;
     color: #79410b;
+}
+
+/* View preferences are reversible and separate from device operations. */
+.hide-disk {
+    background: #edf2f7;
+    color: #295268;
+    padding: 6px 12px;
+    font-size: 14px;
+}
+
+.hide-disk:hover,.hide-disk:focus-visible {
+    background: #dce8f0;
+}
+
+.excluded form {
+    margin-top: 12px;
+}
+
+/* Keep missing readings available without competing with live alarms. */
+.measurements {
+    margin-top: 32px;
+    border-top: 1px solid #d5e0e6;
+}
+
+.measurements summary {
+    color: #506677;
+    font-size: 14px;
+    font-weight: 400;
 }
 
 /* Reduce spacing on small screens without hiding the logout action. */
@@ -237,24 +265,79 @@ td,th {
     }
 }
 
-/* Use alternating fills to separate adjacent partitions in the SVG. */
+/* Use the same color tokens for the legend, SVG fills and native meters. */
+:root {
+    --used: #087971;
+    --free: #b6e5dc;
+    --other: #949fb4;
+}
+
+.legend {
+    margin: 0 0 18px;
+    color: #385467;
+    font-size: 14px;
+    gap: 8px 18px;
+}
+
+.legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.legend i {
+    width: 18px;
+    height: 14px;
+    border-radius: 4px;
+}
+
+.used {
+    background: var(--used);
+    fill: var(--used);
+}
+
+.free {
+    background: var(--free);
+    fill: var(--free);
+}
+
+.other {
+    background: var(--other);
+    fill: var(--other);
+}
+
+/* Hatching distinguishes absent data from a measured empty filesystem. */
+.unmeasured {
+    background: repeating-linear-gradient(135deg, #edf2f6 0 6px, #d7e1e9 6px 9px);
+}
+
+.partition {
+    margin: 20px 0;
+    font-size: 14px;
+}
+
+.partition-label {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    align-items: baseline;
+}
+
+.partition-values,.partition-label span {
+    color: #506677;
+}
+
+.partition-label .usage {
+    margin-left: auto;
+    font-weight: 600;
+    color: #095e57;
+}
+
 .parts {
     display: block;
     width: 100%;
-    height: 18px;
-    border-radius: 5px;
-    background: #e4ebf0;
-    margin-bottom: 8px;
-}
-
-.parts rect {
-    fill: #087971;
-}
-
-.parts rect:nth-child(even) {
-    fill: #568bcc;
-}
-
-.parts rect:nth-child(3n) {
-    fill: #cf862b;
+    height: 26px;
+    border-radius: 7px;
+    margin: 7px 0;
+    overflow: hidden;
 }

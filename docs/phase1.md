@@ -32,17 +32,21 @@ Windows-Arbeitsbereich mit Python 3.12.14 der vorhandenen Codex-Laufzeit und GNU
 |---|---|---|
 | tests/test_deploy.py | 8 bestanden | Temporäre Verzeichnisse für Vorschau, Ersetzen, Wiederholen, Löschen, Reparieren und Abbruch bei Konflikten. Dienstverwaltung simuliert, Unix-Dateirechte unter Windows ausgenommen. |
 | tests/test_installer.py | 10 bestanden | Bash-Syntax der drei Shell-Dateien. Abgetrennter Vorprüfungsteil mit simuliertem Serverprofil, Rootstatus, Paketstand, freiem und belegtem Port, unzulässigen Parametern. Simulierte Git-Stände für Upgrade, Downgrade und unklare Reihenfolge. Abschlussmeldung mit und ohne LAN-Adresse sowie Abbruchmeldung und Fehlercode bei gescheiterter Kontoeinrichtung. Keine Systemänderungen. |
-| Inventory | 5 bestanden | Synthetische LVM-, md-, Swap-, Btrfs- und SMART-Fälle, Systemmarkierung, fehlende Werte und fehlende Linux-Messquellen. |
+| Inventory | 8 bestanden | Synthetische LVM-, md-, Swap-, Btrfs- und SMART-Fälle, Systemmarkierung, fehlende Werte und fehlende Linux-Messquellen. |
 | Local | 9 bestanden, 1 übersprungen | Nachrichtenprüfung, simulierte UID, Cache, CLI-JSON, verweigerte Passwortänderung, wiederholte Konto-Initialisierung, Passwortgrenzen, Wiederholung nach Tippfehlern, Abbruch ohne teilweise gespeicherte Konten und Handler mit Speicherstreams. Echte Peer-UID über Linux-Socket ausstehend. |
 | NetworkAddresses | 3 bestanden | Fehlende oder ungültige lokale Adressen, gültige IPv4- und IPv6-Adressen im selben Datensatz, Betrieb ohne LAN-Adresse und Fehler bei der Netzwerkabfrage. |
-| Browser | 13 bestanden | LAN-Links für IPv4 und IPv6. Direkte WSGI-Aufrufe ohne Netzwerk. ADMIN-/USER-Anmeldung, maskierte Gerätedaten, grafische Elemente, Rollen, Host, Origin einschließlich `null`, CSRF, falsches Passwort, Drosselung, Abmeldung, Ablauf, Widerruf nach Kontowechsel, Daemon-Ausfall. |
-| **Summe** | **48 bestanden, 1 übersprungen, 0 fehlgeschlagen** | Kein Nachweis einer vollständigen Ubuntu-Installation. |
+| Browser | 16 bestanden | LAN-Links für IPv4 und IPv6. Direkte WSGI-Aufrufe ohne Netzwerk. ADMIN-/USER-Anmeldung, maskierte Gerätedaten, grafische Elemente, Rollen, Host, Origin einschließlich `null`, CSRF, falsches Passwort, Drosselung, Abmeldung, Ablauf, Widerruf nach Kontowechsel, Daemon-Ausfall. |
+| **Summe** | **54 bestanden, 1 übersprungen, 0 fehlgeschlagen** | Kein Nachweis einer vollständigen Ubuntu-Installation. |
 
-Unverändertes install.sh --check lehnte die Windows-Umgebung erwartungsgemäß vor der Installation ab. Keine produktiven Zugangsdaten verwendet. Kein Dienst wurde auf dem Entwicklungsrechner eingerichtet. Die automatisierten WSGI-Tests prüfen HTML-Antworten. Eine visuelle Abnahme steht aus.
+Unverändertes install.sh --check lehnte die Windows-Umgebung erwartungsgemäß vor der Installation ab. Keine produktiven Zugangsdaten verwendet. Kein Dienst wurde auf dem Entwicklungsrechner eingerichtet. Die automatisierten WSGI-Tests prüfen HTML-Antworten. Die visuelle Abnahme auf dem Zielgerät steht aus.
 
 ### Browserprüfung der Webanmeldung
 
 Ein zusätzlicher Test mit Chrome im Hintergrund nutzte ein temporäres Profil, einen lokalen HTTPS-Testserver und synthetische Konten und Inventardaten. Vor der Korrektur sendete Chrome das Formular mit `Origin: null`. Beide Rollen erhielten HTTP 403. Mit `Referrer-Policy: same-origin` sendete Chrome die erwartete HTTPS-Herkunft. Für beide Rollen folgte auf HTTP 303 eine Übersicht mit HTTP 200. Der Test verwendete weder Caddy noch die Ubuntu-Dienste.
+
+Im selben Testaufbau hat Chrome einen simulierten 4-GB-USB-Stick ohne SMART über die Schaltflächen ausgeblendet und wieder eingeblendet. Die Anzahl sichtbarer Laufwerke wechselte von vier auf drei und zurück auf vier. Die WSGI-Tests prüfen zusätzlich einen geänderten Gerätepfad nach Neustart der Anwendung, die Rollenprüfung und die Warnung bei einem ausgeblendeten Verbundmitglied.
+
+In Chrome wurde die Darstellung mit synthetischen Partitionen und einem USB-Stick geprüft. Automatisierte Tests prüfen USB hinter SCSI, die Unterscheidung von MMC und SD, die Reihenfolge der Systemträger sowie die Belegung einschließlich reservierter Kapazität. Die Zuordnung auf realer Hardware steht aus.
 
 ## Nachtrag zum HTTPS-Zugang · 13.12.2026
 

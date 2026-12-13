@@ -3,6 +3,7 @@
 # See NOTICE for attribution and LICENSE for the license terms.
 """Read-only inventory. Missing observations remain unknown."""
 
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ from datetime import datetime, timezone
 
 HERE = Path(__file__).resolve().parent
 VERSION = "0.1"
-COLUMNS = ("NAME,KNAME,PATH,TYPE,SIZE,MODEL,VENDOR,SERIAL,WWN,TRAN,FSTYPE,"
+COLUMNS = ("NAME,KNAME,PATH,TYPE,SIZE,MODEL,VENDOR,SERIAL,WWN,TRAN,SUBSYSTEMS,FSTYPE,"
            "LABEL,UUID,MOUNTPOINTS,FSSIZE,FSUSED,FSAVAIL,START,LOG-SEC,RO")
 
 
@@ -38,6 +39,22 @@ def probe(*args: str) -> tuple[dict, int]:
     return {}, -1
 
 
+def smart_unavailable(data: dict) -> bool:
+    """Distinguish unavailable SMART from timeouts and failed measurements."""
+    support = data.get("smart_support") or {}
+    if support.get("available") is False:
+        return True
+
+    # Some USB bridges prevent smartctl from identifying the drive at all.
+    # A generic failure to open a device is not evidence of missing support.
+    messages = (data.get("smartctl") or {}).get("messages") or []
+    for item in messages:
+        text = item.get("string", "").lower()
+        if "unknown usb bridge" in text or "smart support is: unavailable" in text:
+            return True
+    return False
+
+
 def health(data: dict, code: int, life: str = "", eol: str = "") -> dict:
     """Combine device-specific evidence without treating missing data as success."""
     nvme = data.get("nvme_smart_health_information_log") or {}
@@ -58,6 +75,8 @@ def health(data: dict, code: int, life: str = "", eol: str = "") -> dict:
     elif (flags & 224 or errors or any(sectors.values()) or eol == "0x02"
           or max(levels, default=0) >= 10 or (isinstance(wear, int) and wear >= 100)):
         state = "WARNING"
+    elif smart_unavailable(data):
+        state = "SMART_UNAVAILABLE"
     elif passed is True and code == 0:
         state = "HEALTHY"
     else:
@@ -95,6 +114,33 @@ SYSTEM_PATHS = {
 }
 
 
+def connection_label(disk: dict) -> str:
+    """Describe the physical connection without changing the raw transport or identity."""
+    transport = (disk.get("tran") or "").strip().lower()
+    subsystems = (disk.get("subsystems") or "").lower().split(":")
+
+    # USB storage can expose a SCSI command interface. Prefer the actual bus
+    # in the kernel ancestry over the protocol reported by the enclosure.
+    if "usb" in subsystems or transport == "usb":
+        return "USB"
+
+    # MMC and SD cards share the mmcblk naming scheme. Only claim embedded
+    # MMC when the kernel confirms a non-removable MMC device.
+    name = disk["kname"]
+    if re.fullmatch(r"mmcblk\d+", name):
+        device = Path("/sys/class/block") / name
+        kind = read(device / "device/type")
+        if kind == "SD":
+            return "SD"
+        if kind == "MMC" and read(device / "removable") == "0":
+            return "eMMC"
+        return "MMC"
+
+    if transport == "nvme":
+        return "NVMe"
+    return transport.upper()
+
+
 def classify(nodes: list, swaps: set, inspect=inspect_disk) -> tuple[list, list]:
     """Track shared volumes by identity so every backing system disk is marked."""
     disks = []
@@ -103,6 +149,7 @@ def classify(nodes: list, swaps: set, inspect=inspect_disk) -> tuple[list, list]
     for disk in nodes:
         if disk.get("type") != "disk" or re.match(r"^(ram|zram|loop|fd|mmcblk\d+boot)", disk["kname"]):
             continue
+        disk["connection"] = connection_label(disk)
         disk["health"] = inspect(disk["kname"])
         disk["identity"] = disk.get("wwn") or disk.get("serial")
         disk["system"] = False
@@ -149,11 +196,29 @@ def classify(nodes: list, swaps: set, inspect=inspect_disk) -> tuple[list, list]
         disk["registered"] = None
 
     # Report the worst member state, including incomplete health data.
-    priority = ["HEALTHY", "UNKNOWN", "WARNING", "CRITICAL", "FAILED"]
+    priority = ["HEALTHY", "SMART_UNAVAILABLE", "UNKNOWN", "WARNING", "CRITICAL", "FAILED"]
     for vol in volumes.values():
         vol["state"] = max((d["health"]["state"] for d in disks if d["name"] in vol["members"]),
                            key=priority.index)
     return disks, list(volumes.values())
+
+
+def display_key(disk: dict) -> str:
+    """Identify a display preference only. Never use this for storage operations."""
+    # Some USB sticks have no hardware serial. Their filesystem UUIDs can
+    # identify the medium across reboots, even when its Linux name changes.
+    if disk.get("identity"):
+        identity = ["device", disk["identity"]]
+    else:
+        uuids = sorted(node["uuid"] for node in walk(disk)
+                       if node["type"] in ("disk", "part") and node.get("uuid"))
+        if not uuids:
+            return ""
+        identity = ["filesystem", uuids]
+
+    # Store only a digest in the display settings and send it in admin forms.
+    identity.extend([disk.get("model"), disk.get("size")])
+    return sha256(json.dumps(identity).encode()).hexdigest()
 
 
 def snapshot() -> dict:
