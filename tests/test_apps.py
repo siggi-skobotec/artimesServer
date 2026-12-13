@@ -112,3 +112,23 @@ class Compose(unittest.TestCase):
         self.assertNotIn("8782", public)
         with self.assertRaises(StorageError):
             site("host.example.org {\n}", ports)
+
+    def test_secrets_survive_retry(self):
+        from nextcloud import Nextcloud
+        from packages_host import catalogue
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+            package = Nextcloud(catalogue()["nextcloud"], {}, Path(tmp), {}, lambda: None)
+            for name in ("secrets", "database"):
+                (package.state / name).mkdir(parents=True)
+            package.credentials()
+            original = package.secret("mysql")
+            package.credentials()
+            self.assertEqual(original, package.secret("mysql"))
+            self.assertNotEqual(original, package.secret("root"))
+            self.assertNotIn(original, str(package.record))
+            (package.state / "deployment.json").write_text("{}")
+            path = package.state / "secrets/mysql"
+            path.chmod(0o600)
+            path.unlink()
+            with self.assertRaises(StorageError):
+                package.credentials()

@@ -248,3 +248,42 @@ class Nextcloud(Package):
                      'exit(str_contains((string)file_get_contents("http://office:9980/hosting/discovery"),'
                      '"wopi-discovery") ? 0 : 1);')
         self.record["version"] = status.get("versionstring", "")
+
+    def secret(self, name: str) -> str:
+        # Only internal, constant names reach this method.
+        folder = self.state / "secrets"
+        path = folder / name
+        check(not folder.is_symlink() and not path.is_symlink() and path.is_file()
+              and path.stat().st_nlink == 1, "[AS-2046] Secret fehlt oder ist verlinkt.")
+        return path.read_text().strip()
+
+    def credentials(self):
+        """Generate exactly once. Never reset a password for an existing DB."""
+        folder = self.state / "secrets"
+        initialized = (self.state / "deployment.json").exists() or any((self.state / "database").iterdir())
+        for name in ("mysql", "root", "redis", "harp", "setup"):
+            path = folder / name
+            if not path.exists():
+                check(not initialized, "[AS-2047] Zugangsdaten fehlen. Sicherung erforderlich.")
+                # Only individual files cross into containers. Host access is
+                # restricted by the enclosing root-only 0700 directories.
+                atomic(path, secrets.token_hex(32).encode(), 0o400 if name in ("setup", "harp") else 0o444)
+            check(re.fullmatch("[0-9a-f]{64}", self.secret(name)), "[AS-2048] Ungültiges Secret.")
+        # Read-only files avoid passwords in process arguments and Compose.
+        config = {"database": self.spec["database"],
+                  "client.cnf": "[client]\nuser=root\npassword="+self.secret("root")+"\n",
+                  "redis.conf": 'save ""\nappendonly no\nrequirepass '+self.secret("redis")+"\n"}
+        for name, value in config.items():
+            path = folder / name
+            if not path.exists():
+                atomic(path, value.encode(), 0o400 if name == "client.cnf" else 0o444)
+            check(self.secret(name) == value.strip(), "[AS-2049] Secret-Konfiguration weicht ab.")
+
+    def report(self) -> dict:
+        """Generate on demand after daemon authentication. Never persist a copy."""
+        return dict(package=self.spec["name"], installed=self.record["created"],
+                    deployment=self.deployment(), url=self.record["url"], path=str(self.base),
+                    database=self.spec["database"], user=self.spec["database"],
+                    passwords={n:self.secret(n) for n in ("root", "mysql", "redis", "harp", "setup")},
+                    warning="Vertraulich. Verschlüsselt aufbewahren. Zugang zur Einrichtung mit setup.",
+                    recovery="Gesamtes state-Subvolume und Datenbank sichern. Images per Digest laden.")
