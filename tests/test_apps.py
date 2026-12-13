@@ -156,3 +156,13 @@ class Dumps(unittest.TestCase):
                 compress.return_value.returncode = 0
                 stream([], Path(tmp)/"test", dict(level=15, threads=2))
             verify.assert_not_called()
+
+class Snapshots(unittest.TestCase):
+    def test_nested_or_replaced_tree_rejected(self):
+        import checkpoints
+        with (patch("checkpoints.identifier", return_value="sim"),
+              patch("checkpoints.run", return_value="nested"), self.assertRaises(StorageError)):
+            checkpoints.verify_tree(Path("sim"))
+        with (patch("checkpoints.location", return_value=Path("sim")),
+              patch("checkpoints.verify_tree", return_value="other"), self.assertRaises(StorageError)):
+            checkpoints.verified(None, dict(uuid="sim"))
