@@ -1,0 +1,132 @@
+# Docker und Nextcloud · Entwicklungsbericht vom 13.12.2026
+
+**Stand für den Testbetrieb.** Die lokale Prüfung umfasst Programmabläufe, simulierte Systemaufrufe und die Weboberfläche. Eine Installation auf Ubuntu mit laufenden Containern steht aus. Es gibt noch keine Freigabe für Nutzdaten. Der [vollständige Auftrag](docker-auftrag.md) enthält in Abschnitt 29 die Abnahmekriterien.
+
+## Inbetriebnahme im Testnetz
+
+1. Einen frischen Ubuntu Server 26.04.x LTS auf amd64 oder arm64 verwenden. Bestehende Docker- oder containerd-Installationen werden nicht automatisch migriert. Zuerst [Installation](../README.md#installation) mit dem zu prüfenden Git-Stand durchführen. Bei lokalen, noch nicht veröffentlichten Commits das vollständige Checkout verwenden und die Revision mit `git rev-parse HEAD` vergleichen.
+2. Unter **Speicher verwalten** genau einen Pool mit **DOCKER** verwenden. Bei einem vorhandenen passenden Pool ist keine Neuformatierung erforderlich. Eine Neuanlage löscht die ausgewählten Datenträger. Nur leere Testlaufwerke verwenden. Im Reiter **Docker** nach dem nächsten Minutenwechsel den Pool und den Engine-Status prüfen.
+3. Im lokalen DNS `cloud.home.arpa` auf die Serveradresse legen. Einen eigenen Namen für die Verwaltung behalten. Port 443 und das Netz 172.30.221.0/24 müssen verfügbar sein. Keine Routerfreigabe für den LAN-Test einrichten. Das öffentliche Caddy-Stammzertifikat aus `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt` über einen vertrauenswürdigen Weg prüfen und auf Testclients importieren. Den privaten Schlüssel niemals kopieren.
+4. Als ArtimesServer-Administrator **Docker → Nextcloud** öffnen, den DNS-Namen prüfen, erneut das Passwort von `admin` eingeben und die Installation bestätigen. Den Status aktualisieren. Bei einer Störung Schritt und [Fehlernummer](fehlernummern.md#docker-und-serverpakete) festhalten.
+5. Bei **Erstinstallation ausstehend** unter **Technische Zugangsdaten** erneut authentifizieren. Auf `https://cloud.home.arpa` den vorgeschalteten Schutz mit `setup` und dem zugehörigen Passwort aus dem Report öffnen. Im Assistenten einen **eigenen Nextcloud-Administrator** anlegen. Werden technische Datenbankangaben verlangt, Installation anhalten und Image-Stand sowie Autokonfiguration prüfen.
+6. Der Zeitgeber prüft den Abschluss, richtet Hintergrundaufgaben, Office und AppAPI ein und entfernt den Einrichtungsschutz nach erfolgreicher Prüfung. Bei **Betriebsbereit** den Nextcloud-Login in einem neuen Browserfenster prüfen. Die technische Anmeldung ist dann entbehrlich.
+
+Bei einer öffentlichen Domain sind DNS, Erreichbarkeit, TLS und Zugriffsregeln separat zu prüfen. Nach Abschluss der Einrichtung kann Nextcloud unter dieser Domain öffentlich erreichbar sein. ArtimesServer ändert keine Routerfreigaben. Der Managementport bleibt separat zu schützen.
+
+## Aufbau und Quellstand
+
+| Bereich | Neue oder geänderte Dateien und Zweck |
+|---|---|
+| Installation | `install.sh`, `src/deploy.py`, `src/docker_host.py` prüfen Plattform, APT, Release, Startsperren und Speicherbindung. |
+| Steuerung | `src/daemon.py`, `src/cli.py`, `src/applications.py`, `systemd/artimes-packages.service` und `.timer` koordinieren Aufträge und Zeitpläne. |
+| Katalog | `packages/nextcloud/nextcloud.json`, `src/packages_host.py` definieren Anforderungen, Herkunft, Verzeichnisse und Compose-Aufrufe. `src/nextcloud.py` enthält den anwendungsspezifischen Lebenszyklus. Weitere Anwendungen brauchen einen geprüften Treiber. |
+| Oberfläche | `src/web.py`, `src/dashboard.tpl`, `src/storage.tpl`, `src/docker.tpl`, `src/private.js` liefern Navigation, Status, Administration und Report. `src/https_config.py` bindet die Anwendungsroute ein. |
+| Sicherung | `src/backups.py` und `src/checkpoints.py` verwalten Dumps und Btrfs-Stände. |
+| Nachweise | `tests/test_apps.py`, `tests/test_installer.py`, `tests/test_phase1.py`, `tests/test_storage.py`, `tests/restore-lab.sh`, README, dieser Bericht, Auftrag, Fehlernummern und Fremdsoftwarehinweise. |
+
+Die [Docker-Paketquelle für Ubuntu](https://docs.docker.com/engine/install/ubuntu/) liefert Engine, CLI, containerd.io und das Compose-Plugin ab 2.33.1. Die Startsperren für docker.service, docker.socket und containerd.service werden vor der Paketinstallation eingerichtet. Der bestehende Root-Dienst verarbeitet über den lokalen Socket genau definierte Aktionen. Der Webprozess erhält keinen Docker-Socket. Ein systemd-Zeitgeber ruft jede Minute `artimesctl docker tick` auf. Die gemeinsame Sperre verhindert parallele Schreibaufträge von Installer, Speicherverwaltung und Paketen.
+
+Der Zeitgeber aktiviert die Laufzeit erst nach Prüfung von Pool, UUID, Mount, Schreibbarkeit, Platz und Wartungszustand. Die Bindung steht in `/etc/artimes/docker-pool.json`. systemd-Drop-ins koppeln die Dienste über BindsTo und After an die Mount-Unit und prüfen vor dem Start erneut. Ein Poolwechsel erfordert eine geplante Migration. Die Container haben keine eigene Neustartautomatik. Der Zeitgeber berücksichtigt Sollzustand und unterbrochene Aufträge. Bei teilweisem Ausfall kann ein manueller Neustart nötig sein.
+
+## Images und Versionen
+
+| Dienst | Katalogvorgabe | Bezug |
+|---|---|---|
+| Nextcloud und Cron | `docker.io/library/nextcloud:35-apache` | [Offizielle Images](https://github.com/docker-library/official-images/blob/master/library/nextcloud) |
+| MariaDB | `docker.io/library/mariadb:11.4` | [Nextcloud-Systemanforderungen](https://docs.nextcloud.com/server/stable/admin_manual/installation/system_requirements.html) |
+| Redis | `docker.io/library/redis:8.6` | [Offizielle Images](https://github.com/docker-library/official-images/blob/master/library/redis) |
+| Collabora CODE | `docker.io/collabora/code:26.04.6.2.1` | [Hersteller-Tags](https://hub.docker.com/r/collabora/code/tags) |
+| HaRP | `ghcr.io/nextcloud/nextcloud-appapi-harp:v0.4.8` | [Herstelleranleitung](https://github.com/nextcloud/HaRP/blob/v0.4.8/README.md) |
+
+**Tatsächlich gestartete Versionen und Digests liegen noch nicht vor.** Auf dem Entwicklungsrechner war Docker nicht verfügbar. Beim Pull werden Betriebssystem, Architektur und eindeutiger Repository-Digest geprüft. Compose verwendet die aufgelösten Digests. Cron übernimmt exakt das Cloud-Image. Für die Abnahme die Datei `state/deployment.json`, die Ausgabe von `docker version`, `docker compose version` und die installierten App-Versionen erfassen. Verfügbarkeit und Zusammenspiel aller Tags müssen auf beiden Architekturen bestätigt werden.
+
+Die [Autokonfiguration des Apache-Images](https://github.com/nextcloud/docker/blob/master/35/apache/config/autoconfig.php) erhält MYSQL_HOST und einheitlich die Dateivarianten für Datenbank, Benutzer und Passwort. Damit bleibt die Wahl des Administrators beim Benutzer. Es werden keine Nextcloud-Adminvariablen gesetzt.
+
+## Speicher und Vertrauen
+
+Unter `/srv/docker/<Pool>/` liegen die folgenden Verzeichnisse. Die [separate containerd-Ablage](https://docs.docker.com/engine/storage/containerd/) wird zusätzlich zum Docker-Datenpfad gebunden.
+
+```text
+engine/
+containerd/
+applications/nextcloud/
+  owner
+  state/                     Btrfs-Subvolume
+    html/                    Nextcloud, Daten, Konfiguration und Apps
+    database/                MariaDB
+    harp-certs/
+    secrets/
+    compose.json
+    manifest.json
+    deployment.json
+  backup/database/           SQL-Dumps und Metadaten
+  snapshots/                 schreibgeschützte Wiederherstellungspunkte
+```
+
+SYSTEM enthält weiterhin Programm, Dienstkonfiguration, Journal und Verwaltungszustand in `/var/lib/artimes-storage/packages.json`. Diese Datei enthält die Zuordnung zum Paket und gehört zusammen mit Speicherzustand, Domain- und Dienstkonfiguration in die geschützte externe Sicherung. Redis nutzt temporären Speicher. Vor Änderungen werden Besitzerkennung, Pool und Subvolume geprüft. **Entfernen** erhält den Datenbestand. Endgültiges Löschen benötigt Passwort, passende Instanz und `LÖSCHEN nextcloud`. Es gibt keine globale Docker-Bereinigung.
+
+Caddy terminiert HTTPS auf dem Host. Die flüchtige Route liegt in `/run/artimes-publish/nextcloud.caddy`. Bei Änderungen startet Caddy neu, wodurch die Verwaltung kurz unerreichbar sein kann. Für .home.arpa und .internal gelten interne Zertifikate und private Quelladressen. Der [Einrichtungsschutz](https://caddyserver.com/docs/caddyfile/directives/basic_auth) entfernt den Authorization-Header vor der Weiterleitung. Nur Loopback erhält die Ports 19081 für Nextcloud, 19082 für Office und 19083 für den ExApps-Pfad. SQL und Redis liegen im internen Backend-Netz. Für Office werden interne HTTP-Adressen, WOPI-Freigabe für 172.30.221.3 und lokale Serverzugriffe verwendet. Letztere erweitern den Zugriff der Cloud auf interne Ziele und erfordern ein vertrauenswürdiges Netz und geprüfte Apps.
+
+**HaRP besitzt über den Docker-Socket faktisch Root-Rechte auf dem Host.** Nur vertrauenswürdige ExApps einsetzen. Host-Bind-Mounts über HaRP sind eingeschränkt. Zusätzliche Container sperren vorsorglich Updates und Entfernung. Eine automatische Sicherung beliebiger ExApp-Daten ist offen. Die [AppAPI-Registrierung](https://docs.nextcloud.com/server/stable/admin_manual/exapps_management/ManagingDeployDaemons.html) liest den Schlüssel über Standardeingabe ein. Während OCC läuft, können privilegierte Beobachter das Argument im Container sehen.
+
+Zufällige technische Passwörter verbleiben in einem privaten Verzeichnis. Einzelne Dateien sind für den jeweiligen Dienst lesbar eingebunden. Der Report wird auf Anforderung erzeugt. Webzugriffe erfordern Administratorrechte, CSRF-Prüfung und erneute Passwortprüfung. Die Anzeige wird nach 60 Sekunden entfernt. Downloads und Kopien bleiben vertraulich und müssen verschlüsselt aufbewahrt werden. Daten, Dumps und Snapshots auf dem Pool sind nicht automatisch verschlüsselt.
+
+## Betrieb und Wiederherstellung
+
+- Standardmäßig alle vier Stunden SQL-Export über [mariadb-dump](https://mariadb.com/docs/server/clients-and-utilities/backup-restore-and-import-clients/mariadb-dump) mit Transaktion, Routinen, Ereignissen und Triggern. Die Kompression läuft mit Zstandard Stufe 15 und zwei Threads. Nach erfolgreicher Pipeline, Kompressionstest und SHA-256-Erfassung wird `latest.sql.zst` atomar ersetzt. Es bleiben die letzten sechs Erfolge sowie je ein Stand aus sieben Tagen, vier Kalenderwochen und sechs Monaten. Zeiträume können dieselbe Datei verwenden.
+- Um 03 Uhr Ortszeit prüft der Zeitgeber standardmäßig Updates. Einstellungen im Docker-Reiter ändern. Verpasste Zeitfenster werden nicht tagsüber nachgeholt. Bei Überschneidung hat die Updateprüfung Vorrang. Schon die Prüfung kann Images herunterladen. Unveränderte Digests und Apps führen zu keinem Austausch. Neue Tag-Reihen erfordern eine Katalogänderung. App-Updates hängen von der OCC-Ausgabe ab.
+- Vor einer Änderung schließen die HTTPS-Routen der Anwendung. Cron stoppt, Nextcloud geht in Wartung, ein zusätzlicher Dump entsteht. Erst nach Stopp des gesamten Pakets wird das geprüfte Subvolume schreibgeschützt gesichert. Nach Migration und Funktionsprüfung erfolgt die Freigabe. Standardmäßig bleiben drei Punkte.
+- Bei Fehlern nach dem Snapshot versucht der Dienst die Rückkehr zum vorherigen Paket einschließlich Datenbank, Dateien, Secrets und Images. Der fehlerhafte Baum bleibt als `failed-…` zur Prüfung erhalten. Nach erfolgreichem Rücksetzen pausiert die Automatik. Speicherplatz dieser Bäume überwachen.
+- Bei Unterbrechung zuerst Fehlerschritt, freien Platz, Mount und Paketstatus prüfen. **Wiederherstellung prüfen** nur nach Sichtung auslösen. Ohne sicheren Rücksetzpunkt oder bei unterbrochenem Verzeichnistausch ist manuelle Prüfung nötig. Keine Marker löschen und keinen Pool neu anlegen. Vor Eingriffen alle verbliebenen Stände extern sichern.
+
+**Ein SQL-Dump allein enthält keine Benutzerdateien.** Beide Sicherungsarten liegen auf demselben Pool. Für einen Totalausfall zusätzlich konsistente Stände samt Verwaltungsdaten und Image-Referenzen verschlüsselt auf ein unabhängiges Medium übertragen. Die Wiederherstellung nach vollständigem Poolverlust einschließlich neuer UUIDs ist noch kein automatisierter Vorgang.
+
+## Lokale Testergebnisse
+
+Am 13.12.2026 unter Windows mit Python, Git Bash und synthetischen Testdaten durchgeführt.
+
+| Prüfung | Ergebnis |
+|---|---|
+| Python unittest für test_apps, test_phase1, test_deploy und Speicherverwaltung gemäß Muster `test_[apds]*.py` | 104 Tests, 103 bestanden, 1 übersprungen. SO_PEERCRED benötigt Linux. |
+| Installer unter Git Bash mit simulierten Systemwerkzeugen | Alle 11 Tests bestanden, einschließlich Startsperren vor APT, Wiederholung, Plattform und Fehlerausgaben. |
+| Docker-Reiter mit Beispieldaten im Browser | Sichtprüfung durchgeführt. Webtests prüfen Rechte, erneute Anmeldung und Report. |
+| Laborimport | Nur Shell-Syntax geprüft. Keine echte Datenbank gestartet. |
+
+Insgesamt 114 bestandene Tests und eine offene Linux-Prüfung. Die 24 Pakettests umfassen simulierte Mount- und Platzfehler, fremde Ressourcen, Registry-Ausfall, Architektur und Digests, Geheimnisse, Assistent, Zeitfenster, Rotation, Abbruch, Versionssprünge, Rollback und Löschschutz. Diese Ergebnisse belegen keine praktische Funktion der externen Dienste.
+
+## Praktische Abnahme auf Ubuntu · vollständig offen
+
+Für jeden Versuch Git-Revision, Architektur, Uhrzeit, Versionen, Soll- und Ist-Ergebnis ohne Secrets protokollieren. Fehler ausschließlich in rücksetzbaren Labor-VMs mit synthetischen Daten provozieren. Vor jedem Fehlerfall einen unabhängigen VM-Stand anlegen.
+
+1. **Installation und Speicher.** Vor und nach Einrichtung des Pools, bei erneutem Installerlauf und nach Neustart die folgenden Daten vergleichen. Ohne gültigen Mount müssen Engine, Socket und containerd gesperrt bleiben. Bei fehlendem, falschem, vollem oder schreibgeschütztem Laufwerk keinen Ersatzspeicher auf SYSTEM akzeptieren. Auch den Verlust des Mounts bei laufendem Betrieb prüfen.
+
+   ```bash
+   sudo artimesctl docker status
+   systemctl is-active docker.service docker.socket containerd.service
+   systemctl list-timers artimes-packages.timer
+   findmnt -t btrfs
+   ```
+
+   Erst mit bestätigtem Mount die Engine abfragen. DockerRootDir und den containerd-Parameter --root mit dem eingebundenen Pool vergleichen. Auf unerwartete Daten in /var/lib/docker und /var/lib/containerd prüfen.
+
+   ```bash
+   sudo docker info --format '{{.DockerRootDir}} {{.Driver}}'
+   systemctl show containerd.service -p ExecStart
+   sudo docker ps -a
+   sudo ss -lnt
+   ```
+
+2. **Erstinstallation.** Durchlauf mit und ohne Registry-Zugriff, ungeeigneter Architektur, blockierter Datenbank, falschen Zugangsdaten, ungültiger Proxykonfiguration und Abbruch wiederholen. Keine doppelte Instanz und kein ungeschützter Assistent. Status nach Korrektur und erneuter Ausführung prüfen.
+3. **Funktion und Persistenz.** Zwei Testkonten, Datei mit Prüfsumme, Freigabe und Office-Dokument anlegen. Speichern, gemeinsam bearbeiten, erneut öffnen. In Nextcloud Cron-Ausführung, Redis-Sperren und AppAPI-Testdeployment prüfen. Nach Neustart, Containerneuerstellung und Entfernen mit Datenerhalt erneut Dateien, Konten, Konfiguration, Secrets und Integrationen vergleichen.
+4. **Sicherheit.** Mit zweitem Client LAN-Zugriff und Zertifikatskette prüfen. Keine direkt erreichbaren Datenbank-, Redis-, HaRP-Verwaltungs- oder Loopback-Ports. Mit user und falschem Passwort Aktionen, Report und Ersteinrichtung ablehnen. Zeitablauf und Cache prüfen. Logs auf synthetische Testpasswörter kontrollieren. Parallelaktionen und Fremdverzeichnisse müssen blockiert werden.
+5. **Sicherungen.** Automatische und manuelle Dumps erzeugen. Uhrzeit, Größe, SHA-256, Zstandard-Test, Rotation und Ziel von latest.sql.zst kontrollieren. Fehler bei Export und Kompression provozieren. Letzter Erfolg muss erhalten bleiben. Für den Import eine reguläre synthetische Dumpdatei und das bereits lokal vorhandene MariaDB-Image auf einen separaten Laborhost bringen. DIGEST durch die 64 Hexzeichen des erfassten Digests ersetzen.
+
+   ```bash
+   bash tests/restore-lab.sh --isolated-lab DUMP.sql.zst docker.io/library/mariadb@sha256:DIGEST
+   ```
+
+   Das Skript importiert in eine kurzlebige, netzisolierte Instanz mit tmpfs, prüft Tabellen und entfernt diese Instanz. Erwartet wird das Standardpräfix oc_. Zusätzlich in einer isolierten Kopie Dateien, Konfiguration und Datenbank zusammen wiederherstellen und Testlogin sowie Dateiinhalt prüfen.
+6. **Updates.** Container-IDs bei unverändertem Stand vergleichen. Geänderte Digests, App-Update, gesperrten Versionssprung, überlappenden Dump und Wartungsfenster testen. Vor und nach Snapshot-Erzeugung jeweils gesondert abbrechen. Bei Migrationsfehler und Neustart sollen entweder der vollständige vorige Stand oder eine gesperrte Instanz mit nachvollziehbarem Fehler vorliegen. Daten und Digest nach Rollback vergleichen.
+7. **Ressourcen.** Es gibt bislang **keine Messwerte**. Die Installationsgrenzen von 6 GiB Gesamtspeicher, 3 GiB verfügbarem RAM und 20 GiB freiem Speicherplatz sind vorläufig. Vor Änderungen beim Update werden 5 GiB freier Platz verlangt. PHP-Limit 768 MiB und InnoDB-Puffer 512 MiB sind Konfigurationswerte. Auf beiden Plattformen im Leerlauf, bei gleichzeitiger Office-Nutzung und Upload sowie bei Export und Update regelmäßig `free -h`, `sudo docker stats --no-stream`, `sudo docker system df` und `sudo btrfs filesystem usage /srv/docker/POOL` erfassen. Spitzenwerte, Swap, OOM-Ereignisse und Laufzeiten protokollieren. Erst danach Mindestwerte festlegen.
+
+Vor Freigabe zusätzlich die [Fremdsoftwareprüfung](THIRD_PARTY_NOTICES.md) für die tatsächlich gezogenen Images abschließen.

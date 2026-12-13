@@ -34,11 +34,26 @@ ArtimesServer nutzt Ubuntu-Werkzeuge über normale Prozessaufrufe, Dateischnitts
 
 Die Speicherverwaltung ruft eigenständige Ubuntu-Werkzeuge auf. [btrfs-progs](https://github.com/kdave/btrfs-progs/blob/master/COPYING) stellt `mkfs.btrfs` und `btrfs` bereit. Das Projekt führt den GPLv2-Lizenztext. Für `sfdisk` aus fdisk, `blkid`, `findmnt`, `findfs`, mount und umount gelten die komponentenspezifischen Hinweise von [util-linux](https://github.com/util-linux/util-linux/blob/master/README.licensing). `chattr` stammt aus [e2fsprogs](https://github.com/tytso/e2fsprogs/blob/master/NOTICE), `udevadm` und `systemd-escape` aus dem systemd-Umfeld. Keine dieser Binärdateien wird im Repository mitgeliefert oder in ArtimesServer eingebunden. Keine zusätzliche PyPI-Abhängigkeit. Die genaue Paketauflösung und die zugehörigen Lizenzdateien der installierten Ubuntu-Version müssen bei einer Image-Auslieferung erfasst werden.
 
+## Docker und Serverpakete · Ergänzung vom 13. Dezember 2026
+
+Die eigenen Quellen enthalten das [Manifest](../packages/nextcloud/nextcloud.json) und Steuerlogik. APT, Registry und Nextcloud-App-Store liefern externe Software erst beim Betrieb. Keine neuen Python-Laufzeitpakete. Die folgende Einordnung betrifft die Hauptprojekte, ohne pauschale Lizenzzuordnung für ganze Images.
+
+| Komponente | Herkunft und Hinweise |
+|---|---|
+| Docker Engine, CLI, Compose und containerd | [Moby](https://github.com/moby/moby), [CLI](https://github.com/docker/cli), [Compose](https://github.com/docker/compose) und [containerd](https://github.com/containerd/containerd) unter Apache-2.0. Bei Weitergabe Lizenz, einschlägige NOTICE-Angaben und Änderungshinweise beachten. Eingebettete Laufzeitwerkzeuge separat prüfen. |
+| Hostwerkzeuge | [curl](https://curl.se/docs/copyright.html) mit eigenem Lizenz- und Urheberhinweis, [GnuPG](https://gnupg.org/) mit GPL-Komponenten, [Zstandard](https://github.com/facebook/zstd) unter BSD oder GPLv2. Maßgeblich sind die jeweiligen Paketdateien und Bibliotheken. |
+| Nextcloud, Cron und HaRP | [Nextcloud Server](https://github.com/nextcloud/server) und [HaRP](https://github.com/nextcloud/HaRP) mit AGPLv3. Bei Änderungen insbesondere Quellzugang für Netzwerknutzer prüfen. [Office-Anbindung](https://github.com/nextcloud/richdocuments), [AppAPI](https://github.com/nextcloud/app_api), weitere Apps und enthaltene Proxyprogramme je Version separat erfassen. |
+| MariaDB | [Server](https://github.com/MariaDB/server) unter GPL-2.0-only. Eigenständiger Prozess über SQL. Keinen GPLv2-only-Code in die eigenen GPLv3-Quellen übernehmen. Clientprogramme und Bibliotheken separat prüfen. |
+| Redis | [Redis 8](https://redis.io/legal/licenses/) bietet AGPLv3 neben RSALv2 und SSPLv1. Für die Open-Source-Bewertung wird die AGPLv3-Option zugrunde gelegt. Module und konkrete Version verifizieren. |
+| Collabora CODE | [Herstellerimage](https://hub.docker.com/r/collabora/code) und [Projekt](https://github.com/CollaboraOnline/online). Lizenzumfang des konkreten Builds einschließlich Office-Bibliotheken, Schriften, Wörterbüchern und Markenrechten ist offen. |
+
+Eine vollständige Prüfung aller transitiven Komponenten ist **offen**. Vor Weitergabe pro Architektur die realen APT-Versionen, App-Versionen und Image-Digests dokumentieren, eine Stückliste (SBOM) einschließlich Basisimages, Systembibliotheken und eingebetteter Module erstellen und gegen Lizenztexte und Quellangebote prüfen. Das Repository erteilt keine Freigabe zur Weiterverteilung unprüfter Fremdimages.
+
 ## Grenzen und mögliche Konflikte
 
 GPL-2.0-only und GPLv3 sind bei Zusammenführung zu einem einheitlichen Werk ohne Ausnahme grundsätzlich inkompatibel. Bei geänderter Integration, statischer Verknüpfung oder Einbettung erneut bewerten. Der Interpreter, das Ubuntu-Paketset und die rekursiven Abhängigkeiten der Systempakete hängen von Architektur, Point Release, Paketquellen und bereits installiertem Bestand ab. Es lag kein installierter Ubuntu-Zielbestand vor. Eine vollständige versionsgenaue Prüfung aller Systembibliotheken und deren transitiver Komponenten ist deshalb offen.
 
-Vor einer Image- oder Geräteauslieferung die tatsächlich installierten Pakete und Versionen einschließlich indirekter Bibliotheken inventarisieren, die Paketdateien unter `/usr/share/doc/*/copyright` sowie Python-Metadaten, eingebettete Abhängigkeiten und Firmware prüfen. Passende Quellen, Lizenz- und Änderungshinweise sowie gegebenenfalls Installationsinformationen nach [GPLv3 § 6](https://www.gnu.org/licenses/gpl-3.0.html#section6) bereitstellen. Quellarchiv und diese Übersicht allein decken eine Geräteauslieferung nicht ab. Geplante Komponenten wie Docker, Nextcloud, Restic, DDNS-Clients und Zabbix vor ihrer tatsächlichen Integration prüfen.
+Vor einer Image- oder Geräteauslieferung die tatsächlich installierten Pakete und Versionen einschließlich indirekter Bibliotheken inventarisieren, die Paketdateien unter `/usr/share/doc/*/copyright` sowie Python-Metadaten, eingebettete Abhängigkeiten und Firmware prüfen. Passende Quellen, Lizenz- und Änderungshinweise sowie gegebenenfalls Installationsinformationen nach [GPLv3 § 6](https://www.gnu.org/licenses/gpl-3.0.html#section6) bereitstellen. Quellarchiv und diese Übersicht allein decken eine Geräteauslieferung nicht ab. Geplante Komponenten wie Restic, DDNS-Clients und Zabbix vor ihrer tatsächlichen Integration prüfen.
 
 ## Ausschließlich lokale Prüfumgebung
 

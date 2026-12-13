@@ -51,6 +51,17 @@ Caddy erstellt zunächst ein lokales Zertifikat. Falls der Browser warnt, [prüf
 
 **Die Bestätigung löscht die Daten auf allen im Plan aufgeführten Laufwerken.** Prüfe zuerst die Gerätekennungen und deine Sicherung. Verwende vor der praktischen Abnahme nur eine isolierte VM mit entbehrlichen Testlaufwerken.
 
+## Nextcloud einrichten
+
+Der Installer richtet Docker auf einem frischen Testserver ein. Eine bestehende Docker-Installation wird nicht übernommen. Docker bleibt bis zur Einbindung eines Speicherpools mit dem Zweck **DOCKER** gesperrt.
+
+1. Richte im lokalen DNS `cloud.home.arpa` für die LAN-Adresse des Servers ein.
+2. Öffne als `admin` den Reiter **Docker** und bestätige die Installation von Nextcloud.
+3. Öffne **Technische Zugangsdaten** mit deinem ArtimesServer-Adminpasswort. Melde dich auf `https://cloud.home.arpa` als `setup` mit dem Passwort aus dem Report an.
+4. Lege im Nextcloud-Assistenten dein eigenes Administratorkonto an. Prüfe anschließend im Docker-Reiter den Status.
+
+Die [Anleitung und der Testbericht](docs/docker.md) beschreiben Zertifikate, Sicherungen und die noch ausstehende Abnahme. Verwende vorerst nur Testdaten.
+
 ## Datenträger ausblenden
 
 Klicke als `admin` unter **Physische Datenträger** beim gewünschten Laufwerk auf **Ausblenden**. Die Auswahl gilt für beide Konten. Unter **Ausgeblendete Datenträger** kannst du das Laufwerk wieder einblenden. Der Anzeigefilter schützt kein Laufwerk vor der Auswahl in der Speicherverwaltung.
