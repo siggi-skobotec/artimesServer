@@ -32,3 +32,22 @@ class Runtime(unittest.TestCase):
             with self.assertRaises(StorageError):
                 runtime.activate(pool)
             command.assert_not_called()
+
+class Catalogue(unittest.TestCase):
+    def test_digest_platform_and_shared_cron(self):
+        import packages_host as packages
+        spec = packages.catalogue()["nextcloud"]
+        def engine(*args, **kw):
+            if "pull" in args:
+                return ""
+            repo = args[-1].rsplit(":", 1)[0]
+            return json.dumps([dict(Architecture="amd64", Os="linux",
+                                    RepoDigests=[repo + "@sha256:" + "a"*64])])
+        with patch.object(packages, "architecture", return_value="amd64"), patch.object(packages, "run", side_effect=engine):
+            images = packages.resolve_images(spec)
+            self.assertEqual(images["cron"], images["cloud"])
+            self.assertEqual(set(images), set(spec["services"]))
+            self.assertTrue(all("@sha256:" in ref for ref in images.values()))
+        with patch.object(packages, "architecture", return_value="arm64"), patch.object(packages, "run", side_effect=engine):
+            with self.assertRaises(StorageError):
+                packages.resolve_images(spec)

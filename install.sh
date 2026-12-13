@@ -24,6 +24,7 @@ files=(
     LICENSE NOTICE docs/THIRD_PARTY_NOTICES.md
     install.sh src/requirements.txt src/deploy.py src/artimesctl
     src/cli.py src/auth.py src/inventory.py src/daemon.py
+    src/packages_host.py packages/nextcloud/nextcloud.json
     src/docker_host.py
     src/storage.py src/linux_storage.py src/storage.tpl src/pools.tpl
     src/https_config.py src/web.py src/dashboard.tpl src/style.css

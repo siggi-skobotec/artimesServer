@@ -1,0 +1,54 @@
+{
+  "id": "nextcloud",
+  "name": "Nextcloud",
+  "description": "Cloud-Server mit Office, AppAPI und Hintergrundaufgaben",
+  "version": "1.0",
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "ramGiB": 6,
+  "freeGiB": 20,
+  "images": {
+    "cloud": "docker.io/library/nextcloud:35-apache",
+    "db": "docker.io/library/mariadb:11.4",
+    "redis": "docker.io/library/redis:8.6",
+    "office": "docker.io/collabora/code:26.04.6.2.1",
+    "harp": "ghcr.io/nextcloud/nextcloud-appapi-harp:v0.4.8"
+  },
+  "services": [
+    "db",
+    "redis",
+    "cloud",
+    "office",
+    "harp",
+    "cron"
+  ],
+  "persistent": [
+    "html",
+    "database",
+    "harp-certs",
+    "secrets"
+  ],
+  "database": "nextcloud",
+  "network": "artimes-nextcloud",
+  "ports": {
+    "cloud": 19081,
+    "office": 19082,
+    "harp": 19083
+  },
+  "health": [
+    "occ status",
+    "database",
+    "redis",
+    "office discovery",
+    "app_api:daemon:list",
+    "cron"
+  ],
+  "backup": [
+    "state",
+    "backup/database"
+  ],
+  "updates": "approved-tags-and-digests",
+  "driver": "nextcloud"
+}
