@@ -132,3 +132,27 @@ class Compose(unittest.TestCase):
             path.unlink()
             with self.assertRaises(StorageError):
                 package.credentials()
+
+class Dumps(unittest.TestCase):
+    def test_calendar_retention(self):
+        from backups import keep_names
+        from datetime import datetime, timedelta
+        rows = [dict(name=i, time=(datetime(2026,12,12)-timedelta(hours=4*i)).isoformat(),
+                     status="OK") for i in range(1600)]
+        keep = keep_names(rows)
+        self.assertTrue(set(range(6)) <= keep)
+        self.assertLessEqual(len(keep), 23)
+        self.assertEqual(keep_names([rows[1],dict(rows[0],status="ERROR")]), {1})
+
+    def test_truncated_sql_is_rejected(self):
+        from backups import stream
+        from unittest.mock import MagicMock
+        process = MagicMock()
+        process.wait.return_value = 1
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+            with (patch("backups.subprocess.Popen") as popen, patch("backups.subprocess.run") as compress,
+                  patch("backups.run") as verify, self.assertRaises(StorageError)):
+                popen.return_value.__enter__.return_value = process
+                compress.return_value.returncode = 0
+                stream([], Path(tmp)/"test", dict(level=15, threads=2))
+            verify.assert_not_called()
