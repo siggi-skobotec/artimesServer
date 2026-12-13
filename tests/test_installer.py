@@ -147,7 +147,7 @@ show_completion
         flat = {Path(path).name for path in names}
         self.assertEqual(len(names), len(flat))
         self.assertTrue({"artimesctl", "cli.py", "daemon.py", "web.py", "dashboard.tpl",
-                         "style.css", "deploy.py", "storage.py", "linux_storage.py", "storage.tpl",
+                         "style.css", "deploy.py", "storage.py", "linux_storage.py", "storage.tpl", "pools.tpl",
                          "requirements.txt", "artimes-rctrl.service", "artimes-caddy.conf", "https_config.py",
                          "artimes-web.service", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"} <= flat)
 

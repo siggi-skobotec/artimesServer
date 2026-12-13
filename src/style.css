@@ -333,6 +333,127 @@ td,th {
     color: #095e57;
 }
 
+/* Keep the pool name, redundancy and health readable on narrow displays.
+   The status stays at the right edge even when a long name wraps. */
+.pool-title h2 {
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+.pool-title b {
+    margin-left: auto;
+}
+
+.pool-count,.pool-values {
+    font-size: 14px;
+    color: #506677;
+}
+
+.pool-values {
+    margin-top: 18px;
+}
+
+.pool-values span {
+    color: #095e57;
+    font-weight: 700;
+}
+
+.pool .parts {
+    height: 18px;
+}
+
+.pool .unmeasured {
+    margin-top: 18px;
+}
+
+/* Preserve native checkbox semantics while giving read-only indicators
+   enough contrast. The editable controls retain their normal appearance. */
+.pool .purposes label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.pool .purposes input[type=checkbox] {
+    appearance: none;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    padding: 0;
+    border: 2px solid #879aa8;
+    border-radius: 4px;
+    opacity: 1;
+}
+
+.pool .purposes input[type=checkbox]:checked {
+    background: var(--used);
+    border-color: var(--used);
+}
+
+.purposes input:checked::after {
+    content: "";
+    display: block;
+    width: 4px;
+    height: 9px;
+    margin-left: 4px;
+    border: solid white;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+
+/* A drive's SMART result and the pool's mount status are independent.
+   Use the dashboard health palette, retaining the state as visible text. */
+.pool-members {
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(min(210px,100%),1fr));
+    gap: 12px;
+    margin-top: 16px;
+}
+
+.member {
+    padding: 12px 16px;
+    border-radius: 10px;
+}
+
+.member.UNKNOWN {
+    background: #edf2f7;
+    color: #435969;
+}
+
+.member.DISCONNECTED {
+    background: #ffe1e3;
+    color: #8f1721;
+}
+
+.member span {
+    font-weight: 600;
+    font-size: 13px;
+}
+
+.pool summary {
+    border-top: 1px solid #dae2e7;
+    padding-top: 12px;
+    font-size: 14px;
+}
+
+.pool h3 {
+    font-size: 16px;
+    margin-bottom: 6px;
+}
+
+.pool details p {
+    font-size: 14px;
+    margin: 6px 0;
+}
+
+.planner > summary {
+    padding: 14px 18px;
+    border: 1px solid #c8d8df;
+    border-radius: 12px;
+    background: white;
+}
+
 /* Keep the editor distinct from the final destructive confirmation. */
 .storage select {
     display: block;

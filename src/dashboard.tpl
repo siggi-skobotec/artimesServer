@@ -122,6 +122,33 @@
               </div>
             </dl>
           </section>
+          % if report['cards']:
+            <h2>Speicherpools</h2>
+            % include('pools.tpl', pools=report['cards'])
+          % end
+          % if report['volumes']:
+            <h2>Logische Speicher &amp; Verbünde</h2>
+          % end
+          % for v in report['volumes']:
+            <section>
+              <div class="line">
+                <strong>{{v['name']}} · {{v['kind']}}</strong>
+                <b class="badge {{v['state']}}">{{v['state'].replace('_', ' ')}}</b>
+              </div>
+              <p>Mitglieder {{', '.join(v['members'])}}</p>
+              % if v['size'] and v['used'] is not None:
+                <progress aria-label="Verbundbelegung" max="{{v['size']}}" value="{{v['used']}}">
+                </progress>
+              % end
+              {{size(v['size'])}} gesamt · {{size(v['used'])}} belegt · {{size(v['free'])}} frei
+              <details>
+                <summary>Technische Details</summary>
+                <p>UUID · {{label(v['uuid'])}}</p>
+                <p>Mountpoints · {{', '.join(v['mounts']) or 'nicht eingehängt'}}</p>
+              </details>
+            </section>
+          % end
+
           <h2 id="disks">Physische Datenträger</h2>
           <!-- Each bar represents one filesystem, independent of partition size. -->
           <div class="legend" aria-label="Legende zur Speicherbelegung">
@@ -145,7 +172,7 @@
               % end
             </details>
           % end
-          % for d in report['disks']:
+          % for d in report['physical']:
             % h = d['health']
             % parts = [p for p in d.get('children',[]) if p['type']=='part']
             <section>
@@ -247,7 +274,7 @@
                     </thead>
                     <tbody>
 
-                      <!-- Show shared filesystem usage once in the volume section below. -->
+                      <!-- Show shared filesystem usage once in the volume section above. -->
                       % for n in walk(d):
                         % pooled = n.get('fstype') == 'btrfs' or n.get('type') not in ('disk','part')
                         <tr>
@@ -274,26 +301,6 @@
             </section>
           % end
 
-          <h2>Logische Speicher &amp; Verbünde</h2>
-          % if not report['volumes']:
-            <p>Keine unterstützten Verbünde erkannt.</p>
-          % end
-          % for v in report['volumes']:
-            <section>
-              <div class="line">
-                <strong>{{v['name']}} · {{v['kind']}}</strong>
-                <b class="badge {{v['state']}}">{{v['state'].replace('_', ' ')}}</b>
-              </div>
-              <p>Mitglieder {{', '.join(v['members'])}} · {{', '.join(v['mounts']) or 'nicht eingehängt'}}</p>
-              % if v['size'] and v['used'] is not None:
-                <progress aria-label="Verbundbelegung" max="{{v['size']}}" value="{{v['used']}}">
-                </progress>
-              % end
-              {{size(v['size'])}} gesamt · {{size(v['used'])}} belegt · {{size(v['free'])}} frei
-              <details>
-                <summary>Identität</summary>UUID {{label(v['uuid'])}}</details>
-            </section>
-          % end
         % end
 
         <!-- Incomplete observations are informational. Only actual health

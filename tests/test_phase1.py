@@ -351,6 +351,9 @@ class Browser(unittest.TestCase):
         sandbox = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent)
         self.addCleanup(sandbox.cleanup)
         self.preferences = Path(sandbox.name) / "hidden-disks"
+        # The admin page also requests managed pools. Keep the fixture
+        # independent of the host's real management socket.
+        self.storage = self.enterContext(patch("web.storage_call", return_value={"pools": [], "disks": []}))
         self.app = web.create_app(8443, fixture, preferences=self.preferences)
         self.cookie = ""
         self.origin = "https://127.0.0.1:8443"
@@ -396,6 +399,7 @@ class Browser(unittest.TestCase):
     def test_user(self):
         self.assertIn(self.call("/"), (302,303))
         self.login("user")
+        self.storage.assert_not_called()
         self.assertNotIn("ONLY-ADMIN", self.body)
         self.assertNotIn("testbox", self.body)
         self.assertEqual(self.call("/admin"), 403)
@@ -411,6 +415,52 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.headers["cache-control"], "no-store")
         self.assertNotIn(self.password, self.body)
         self.assertIn("parts unmeasured", self.body)
+
+    def test_shared_pool_cards_and_automatic_visibility(self):
+        # A managed Btrfs filesystem also appears in lsblk. Only its pool
+        # card should remain, with the same sensor data on both admin pages.
+        report = fixture()
+        members = []
+        for index, disk in enumerate(report["disks"][1:]):
+            name = f"nvme{index}n1"
+            disk.update(name=name, path="/dev/" + name, identity="id-" + name)
+            disk["health"].update(state="WARNING" if index else "HEALTHY",
+                                  temperature=None if index else 38)
+            members.append(dict(key=name, identity=disk["identity"], path=disk["path"],
+                                serial="serial-" + name, size=disk["size"], blocked=""))
+        report["volumes"][1]["members"] = [m["key"] for m in members]
+        pool = dict(name="main_disk", filesystem="btrfs", uuid="shared", state="READY",
+                    mode="RAID0", members=members, devices=[m["key"] for m in members],
+                    flags=["DATA", "DOCKER"], mounts={"DATA": "/srv/data/main_disk"},
+                    gross=2400, net=2400, usage=dict(fssize=2100, fsused=200, fsavail=1900))
+        self.storage.return_value = dict(pools=[pool], disks=members, maintenance=False, job=None)
+        self.app = web.create_app(8443, lambda: report, preferences=self.preferences)
+        self.login("admin")
+        overview = self.body
+        self.assertLess(overview.index("Speicherpools"), overview.index("Physische Datenträger"))
+        self.assertNotIn("/dev/nvme", overview)
+        self.assertIn("/dev/vda", overview)
+        self.assertIn("1 Warnungen", overview)
+        self.assertEqual(overview.count("shared</"), 1)
+        self.assertEqual(self.call("/storage"), 200)
+
+        def card(html):
+            return html.split('<section class="pool">')[1].split("</section>")[0]
+        self.assertEqual(card(overview), card(self.body))
+        visible, details = card(overview).split("<details>")
+        for value in ("nvme0n1", "nvme1n1", "member HEALTHY", "member WARNING", "38 °C"):
+            self.assertIn(value, visible)
+        self.assertEqual(visible.count("°C"), 1)
+        for value in ("serial-nvme0n1", "/srv/data/main_disk", "shared"):
+            self.assertIn(value, details)
+            self.assertNotIn(value, visible)
+
+        # An old reading for a path reused by another disk must disappear.
+        report["disks"][1]["identity"] = "replacement"
+        self.assertEqual(self.call("/"), 200)
+        self.assertNotIn("38 °C", card(self.body))
+        self.assertIn("/dev/nvme0n1", self.body)
+        self.assertFalse(self.preferences.exists())
 
     def test_partition_bars_and_system_first(self):
         # Put a USB disk first in discovery order and give its filesystem

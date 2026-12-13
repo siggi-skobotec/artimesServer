@@ -33,10 +33,10 @@
     % end
     <!-- A failed job stays visible across browser and service restarts. -->
     % job = data['job']
-    % if job:
+    % if job and data['maintenance']:
       <section>
         <div class="line">
-          <strong>{{'Wartungsmodus aktiv' if data['maintenance'] else 'Auftrag abgebrochen' if job['state'] == 'CANCELLED' else 'Letzter Auftrag'}}</strong>
+          <strong>Wartungsmodus aktiv</strong>
           <b class="badge">{{job['state']}}</b>
         </div>
         <p>{{'Ergebnis' if job['state'] == 'CANCELLED' else 'Letzter erfolgreicher Schritt'}} · {{job['last'] or 'Noch keiner'}}</p>
@@ -84,29 +84,14 @@
       </section>
     % end
 
-    <!-- Existing pools are immutable in this phase and never enter the editor. -->
+    <!-- A confirmation has its own view. Never put the data-loss warning
+         underneath a healthy pool that is unrelated to the requested work. -->
+    % reviewing = preview and not data['maintenance'] and not data.get('scan_error')
     % assigned = {key for pool in data['pools'] for key in pool['devices']}
-    % for pool in data['pools']:
-      <section>
-        <div class="line">
-          <strong>{{pool['name']}} · {{pool['mode']}}</strong>
-          <b class="badge">{{pool['state']}}</b>
-        </div>
-        <p>{{pool['filesystem']}} · {{pool['uuid']}}</p>
-        <p>{{size(pool['gross'])}} brutto · ca. {{size(pool['net'])}} netto</p>
-        % for member in pool['members']:
-          <!-- Older pool records have no connection. Prefer a unique live
-               match so moving a disk to another enclosure is reflected. -->
-          % matches = [d for d in data['disks'] if d['key'] == member['key']]
-          <p>{{disk_caption(matches[0] if len(matches) == 1 else member)}} · {{member['identity']}}</p>
-        % end
-        % for flag,path in pool['mounts'].items():
-          <p>{{flag}} · {{path}}</p>
-        % end
-      </section>
+    % if not reviewing:
+      % include('pools.tpl', pools=cards)
     % end
-
-    % if not data['maintenance'] and not data.get('scan_error') and preview:
+    % if reviewing:
       <!-- Only a one-time reference, never a command or device path, is posted. -->
       <section class="confirm">
         <h2>Ausführungsplan prüfen</h2>
@@ -148,53 +133,57 @@
         </form>
       </section>
     % elif not data['maintenance'] and not data.get('scan_error'):
-      <h2>Neue Verbünde planen</h2>
-      <p>Der Entwurf ändert keine Datenträger. Bestehende Verbünde bleiben erhalten.</p>
-      <form method="post" action="/storage">
-        <input type="hidden" name="csrf" value="{{csrf}}">
-        <input type="hidden" name="count" value="{{len(draft)}}">
-        % for i,row in enumerate(draft):
-          <section>
-            <div class="line">
-              <strong>Verbund {{i+1}}</strong>
-              <button class="hide-disk" name="action" value="remove-{{i}}">Entwurf entfernen</button>
-            </div>
-            <div class="grid">
-              <label>Name
-                <input name="name-{{i}}" value="{{row.get('name','')}}" maxlength="255" placeholder="z. B. disk1">
-              </label>
-              <label>Redundanz
-                <select name="mode-{{i}}">
-                  <option value="">Automatisch · SINGLE oder RAID1</option>
-                  % for mode in modes:
-                    <option value="{{mode}}" {{'selected' if row.get('mode') == mode else ''}}>{{mode}}{{' · nicht redundant' if mode in ('SINGLE','RAID0') else ''}}</option>
-                  % end
-                </select>
-              </label>
-            </div>
-            <div class="line">
-              % for flag in flags:
-                <label><input type="checkbox" name="flags-{{i}}" value="{{flag}}" {{'checked' if flag in row.get('flags',[]) else ''}}> {{flag}}</label>
-              % end
-            </div>
-            <p>Alle Zwecke teilen sich den verfügbaren Platz.</p>
-            % for disk in data['disks']:
-              % reason = 'Bereits zugeordnet' if disk['key'] in assigned else disk['blocked']
-              <label class="device">
-                <input type="checkbox" name="devices-{{i}}" value="{{disk['key']}}" {{'disabled' if reason else ''}} {{'checked' if disk['key'] in row.get('devices',[]) else ''}}>
-                {{disk['path']}} · {{disk_caption(disk)}} · {{size(disk['size'])}} · {{disk['identity']}}
-                % if reason:
-                  <b class="badge system">{{'SYSTEM · geschützt' if disk['system'] else reason}}</b>
+      <details class="planner" {{'open' if editing or not data['pools'] else ''}}>
+        <summary>Neue Verbünde planen</summary>
+        <form method="post" action="/storage">
+          <input type="hidden" name="csrf" value="{{csrf}}">
+          <input type="hidden" name="count" value="{{len(draft)}}">
+          % for i,row in enumerate(draft):
+            <section>
+              <div class="line">
+                <strong>Verbund {{i+1}}</strong>
+                <button class="hide-disk" name="action" value="remove-{{i}}">Entwurf entfernen</button>
+              </div>
+              <div class="grid">
+                <label>Name
+                  <input name="name-{{i}}" value="{{row.get('name','')}}" maxlength="255" placeholder="z. B. disk1">
+                </label>
+                <label>Redundanz
+                  <select name="mode-{{i}}">
+                    <option value="">Automatisch · SINGLE oder RAID1</option>
+                    % for mode in modes:
+                      <option value="{{mode}}" {{'selected' if row.get('mode') == mode else ''}}>{{mode}}{{' · nicht redundant' if mode in ('SINGLE','RAID0') else ''}}</option>
+                    % end
+                  </select>
+                </label>
+              </div>
+              <div class="line">
+                % for flag in flags:
+                  <label><input type="checkbox" name="flags-{{i}}" value="{{flag}}" {{'checked' if flag in row.get('flags',[]) else ''}}> {{flag}}</label>
                 % end
-              </label>
-            % end
-          </section>
-        % end
-        <div class="line">
-          <button name="action" value="preview">Plan prüfen</button>
-          <button class="hide-disk" name="action" value="add">+ Verbund hinzufügen</button>
-        </div>
-      </form>
+              </div>
+              <p>Alle Zwecke teilen sich den verfügbaren Platz.</p>
+              % for disk in data['disks']:
+                % if disk['key'] in assigned:
+                  % continue
+                % end
+                % reason = disk['blocked']
+                <label class="device">
+                  <input type="checkbox" name="devices-{{i}}" value="{{disk['key']}}" {{'disabled' if reason else ''}} {{'checked' if disk['key'] in row.get('devices',[]) else ''}}>
+                  {{disk['path']}} · {{disk_caption(disk)}} · {{size(disk['size'])}} · {{disk['identity']}}
+                  % if reason:
+                    <b class="badge system">{{'SYSTEM · geschützt' if disk['system'] else reason}}</b>
+                  % end
+                </label>
+              % end
+            </section>
+          % end
+          <div class="line">
+            <button name="action" value="preview">Plan prüfen</button>
+            <button class="hide-disk" name="action" value="add">+ Verbund hinzufügen</button>
+          </div>
+        </form>
+      </details>
     % end
   % end
 </main>

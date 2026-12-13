@@ -95,6 +95,10 @@ class SimulatedHost:
     def verify(self, pool):
         self.events.append("verify")
 
+    def pool_usage(self, pool):
+        # Both subvolumes share one set of filesystem counters.
+        return dict(fssize=1000, fsused=250, fsavail=700)
+
     def condition(self, pool):
         if not set(pool["devices"]).intersection(d["key"] for d in self.disks):
             return "MISSING"
@@ -240,7 +244,10 @@ class Provision(Isolated):
         self.assertIn("/srv/backup/usb_backup", self.host.events)
         self.host.disks = [d for d in self.host.disks if d["key"] != "usb"]
         restart = storage.Manager(self.host, self.base)
-        self.assertEqual(restart.status()["pools"][1]["state"], "MISSING")
+        missing = restart.status()["pools"][1]
+        self.assertEqual(missing["state"], "MISSING")
+        self.assertNotIn("usage", missing)
+        self.assertNotIn("usage", restart.state["pools"][0])
         self.assertEqual(self.host.events.count("format"), 2)
 
     def test_interruption_locks_across_restart(self):
@@ -317,6 +324,17 @@ class Provision(Isolated):
 
 
 class Adapter(Isolated):
+    def test_pool_usage_reads_one_matching_mount_only(self):
+        pool = dict(uuid="sim", mounts={"DATA": "/sim/data", "DOCKER": "/sim/docker"})
+        with patch("linux_storage.run", return_value="sim /@data 1000 250 700") as query:
+            self.assertEqual(linux.pool_usage(pool), self.host.pool_usage(pool))
+            query.assert_called_once()
+            for row in ("system / 1000 250 700", "sim /@other 1000 250 700", "sim /@data - - -"):
+                query.return_value = row
+                self.assertEqual(linux.pool_usage(pool), {})
+            query.side_effect = StorageError("unavailable")
+            self.assertEqual(linux.pool_usage(pool), {})
+
     def test_fresh_server_without_optional_services(self):
         # A filtered query with no matching units can return 1 and no text.
         # A healthy base installation still lists the management daemon.
@@ -582,7 +600,7 @@ class Interfaces(Isolated):
         self.enterContext(patch("web.auth.accounts", return_value={
             "admin": {"salt": "a"}, "user": {"salt": "b"}}))
         self.enterContext(patch("web.auth.verify", return_value=True))
-        app = web.create_app(8443)
+        app = web.create_app(8443, lambda: {"disks": []})
         cookie = ""
         def visit(path, form=None, expected=200):
             nonlocal cookie
@@ -653,11 +671,34 @@ class Interfaces(Isolated):
         visit("/storage", dict(recovery, action="resume"), 303)
         self.assertFalse(self.finish()["maintenance"])
         ready = visit("/storage")
-        self.assertIn("READY", ready)
-        self.assertIn("USB · a", ready)
-        self.assertIn("SATA · b", ready)
+        self.assertNotIn("Letzter Auftrag", ready)
+        self.assertNotIn("Protokoll ·", ready)
+        self.assertNotIn(storage.WARNING, ready)
+        self.assertIn("Bereit", ready)
+        self.assertIn("25 % belegt", ready)
+        self.assertEqual(ready.count('aria-label="Speicherbelegung media"'), 1)
+        self.assertIn("disabled checked> DATA", ready)
+        self.assertIn("disabled checked> DOCKER", ready)
+        self.assertIn("disabled > BACKUP", ready)
+        self.assertNotIn('<details class="planner" open>', ready)
+        overview, technical = ready.split("<summary>Technische Details</summary>")
+        for field in ("Seriennummer · a", "Seriennummer · b", "uuid-media", "/srv/data/media"):
+            self.assertNotIn(field, overview)
+            self.assertIn(field, technical)
+        with patch.object(self.host, "pool_usage", return_value={}):
+            self.assertIn("Belegung nicht verfügbar", visit("/storage"))
         visit("/storage", confirmation)
         self.assertEqual(self.host.events.count("format"), 1)
+
+        # A destructive confirmation must identify only the newly selected
+        # device, without placing the existing pool next to the warning.
+        backup = {"csrf": csrf, "count": "1", "name-0": "backup1", "flags-0": ["BACKUP"],
+                  "devices-0": ["usb"], "action": "preview"}
+        review = visit("/storage", backup)
+        self.assertIn(storage.WARNING, review)
+        self.assertIn("backup1", review)
+        self.assertNotIn('class="pool"', review)
+        self.assertNotIn("uuid-media", review)
 
         # A second failed job can be abandoned, leaving the first pool
         # registered and exposing the planner again after the redirect.
@@ -670,5 +711,5 @@ class Interfaces(Isolated):
         visit("/storage", cancel, 303)
         restored = visit("/storage")
         self.assertIn("Neue Verbünde planen", restored)
-        self.assertIn("CANCELLED", restored)
+        self.assertNotIn("CANCELLED", restored)
         self.assertEqual([p["name"] for p in self.manager.status()["pools"]], ["media"])

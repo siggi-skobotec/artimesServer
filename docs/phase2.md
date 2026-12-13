@@ -126,8 +126,8 @@ Ein nicht lesbares Journal sperrt die Speicherverwaltung. Die lesende Inventarsc
 
 | Ebene | Ergebnis am Entwicklungsrechner |
 |---|---|
-| Phase 2 | 31 automatisierte Tests in [test_storage.py](../tests/test_storage.py) mit simulierten Geräten, temporären Dateien, WSGI und abgefangenen Linux-Befehlen |
-| Bestehende Tests | 55 bestanden, ein Linux-spezifischer SO_PEERCRED-Test unter Windows übersprungen |
+| Phase 2 | 32 automatisierte Tests in [test_storage.py](../tests/test_storage.py) mit simulierten Geräten, temporären Dateien, WSGI und abgefangenen Linux-Befehlen |
+| Bestehende Tests | 56 bestanden, ein Linux-spezifischer SO_PEERCRED-Test unter Windows übersprungen |
 | Browser | Chrome mit isoliertem Profil und synthetischen Daten bis zur Bestätigungsseite für zwei unterschiedlich große Laufwerke mit RAID1, DATA und DOCKER. Kein echter Schreibauftrag. |
 | Ubuntu Server 26.04.x | **Nicht praktisch getestet.** Keine freigegebene VM, kein Loop- oder Hardwaretest, keine Bootabnahme. |
 

@@ -47,6 +47,8 @@ Der Passwortwechsel macht bisherige Sitzungen dieses Kontos ungültig. Verlust d
 
 ## Datenträger in der Webansicht
 
+Die Admin-Übersicht zeigt **Speicherpools** vor den physischen Datenträgern. Eindeutig zugeordnete Laufwerke erscheinen direkt im Pool mit Gesundheitszustand und, soweit verfügbar, Temperatur. Seriennummern, UUID und Mountpoints stehen unter **Technische Details**. Die Systemplatte bleibt separat sichtbar. Diese Gruppierung ändert keine Anzeigeeinstellungen und lässt Warnungen und Laufwerkszahlen erhalten.
+
 Als `admin` kannst du unter **Physische Datenträger** einzelne Laufwerke ausblenden. Unter **Ausgeblendete Datenträger** holst du sie mit **Einblenden** zurück. Die Auswahl gilt für beide Konten und bleibt bei Neustarts und Updates erhalten. Sie ändert nur die Darstellung. Der Inventardienst erfasst weiterhin alle Laufwerke. Echte Warnungen bleiben sichtbar, auch bei ausgeblendeten Geräten.
 
 Der Webdienst speichert die Auswahl in `/var/lib/artimes-web/hidden-disks`. Für die Zuordnung verwendet er einen Prüfwert aus Gerätekennung, Modell und Kapazität. Fehlt die Gerätekennung, nutzt er die verfügbaren Dateisystem-UUIDs. Bei fehlender oder mehrdeutiger Zuordnung bleibt der Datenträger sichtbar. Ein neuer Linux-Gerätename allein ändert die Zuordnung nicht.

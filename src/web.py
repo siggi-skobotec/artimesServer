@@ -107,6 +107,35 @@ def display_report(report: dict, hidden: set[str]) -> dict:
     return dict(report, disks=visible, hidden=excluded, hidden_alarms=alarms, volumes=volumes)
 
 
+def pool_cards(storage: dict, disks: list) -> list:
+    """Join the current storage scan to cached SMART readings for display only."""
+    cards = []
+    for pool in storage["pools"]:
+        members = []
+        for saved in pool["members"]:
+            # Device names can change on reboot or be reused after hotplug.
+            # Require a unique live identity before attaching a sensor value.
+            matches = [d for d in storage["disks"] if d["key"] == saved["key"]]
+            member = dict(saved, name="Laufwerk " + str(len(members) + 1),
+                          health={"state": "UNKNOWN"})
+            if len(matches) == 1:
+                live = matches[0]
+                member["name"] = Path(live["path"]).name
+                member["connection"] = live.get("connection")
+                readings = [d for d in disks if d["identity"] and
+                            d["identity"].strip() == saved["identity"]]
+                if len(readings) == 1:
+                    disk = readings[0]
+                    if disk["path"] == live["path"] and disk["size"] == saved["size"]:
+                        member["health"] = disk["health"]
+                        member["observed"] = disk["name"]
+            elif not matches and not storage.get("scan_error"):
+                member["health"] = {"state": "DISCONNECTED"}
+            members.append(member)
+        cards.append(dict(pool, members=members))
+    return cards
+
+
 def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
                preferences=Path("/var/lib/artimes-web/hidden-disks")) -> Bottle:
     """Build an isolated app with shared session state for its worker threads."""
@@ -115,7 +144,8 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
     sessions = {}
     failures = deque()
     lock = RLock()
-    page = SimpleTemplate(source=(HERE / "dashboard.tpl").read_text(encoding="utf-8"))
+    # Resolve the shared pool fragment only inside the installed release.
+    page = SimpleTemplate(name="dashboard.tpl", lookup=[str(HERE)])
 
     def hidden_keys() -> set[str]:
         """A new installation starts with every drive visible."""
@@ -236,9 +266,9 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
         """Expose only the chosen report and display helpers to the shared template."""
         return page.render(role=entry["role"], csrf=entry["csrf"], report=data, problem=None,
                            message=message, size=size, label=label, walk=walk, mounts=mounts,
-                           filesystem_usage=filesystem_usage, disk_caption=disk_caption)
+                           filesystem_usage=filesystem_usage, disk_caption=disk_caption, flags=FLAGS)
 
-    storage_page = SimpleTemplate(source=(HERE / "storage.tpl").read_text(encoding="utf-8"))
+    storage_page = SimpleTemplate(name="storage.tpl", lookup=[str(HERE)])
 
     @app.route("/storage", method=["GET", "POST"])
     def storage_view():
@@ -307,9 +337,18 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
             data = storage_call("status")
         except (StorageError, OSError, ValueError) as error:
             message = f"[AS-1903] Speicherstatus nicht verfügbar. {error}"
-        return storage_page.render(csrf=entry["csrf"], data=data, draft=draft, preview=preview,
+        cards = []
+        if data and data["pools"] and not preview:
+            try:
+                disks = fetch()["disks"]
+            except (OSError, ValueError, KeyError):
+                # Missing SMART data must not disable maintenance controls.
+                disks = []
+            cards = pool_cards(data, disks)
+        return storage_page.render(csrf=entry["csrf"], data=data, draft=draft, preview=preview, cards=cards,
                                    message=message, size=size, flags=FLAGS, modes=PROFILES,
-                                   disk_caption=disk_caption)
+                                   disk_caption=disk_caption, filesystem_usage=filesystem_usage,
+                                   editing=submitted or "draft" in entry)
 
     @app.get("/style.css")
     def stylesheet():
@@ -372,6 +411,20 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
                 overview_data = summary(report)
                 overview_data["hidden_alarms"] = report["hidden_alarms"]
                 return render(entry, overview_data)
+            # Keep all disks in the warning totals. Suppress only duplicate
+            # physical cards, without persisting an automatic hide preference.
+            try:
+                storage = storage_call("status")
+                cards = pool_cards(storage, report["disks"])
+            except (StorageError, OSError, ValueError, KeyError):
+                cards = []
+                report["issues"] = [*report["issues"], "Speicherpoolstatus nicht verfügbar."]
+            assigned = {m.get("observed") for pool in cards for m in pool["members"]}
+            report["physical"] = [d for d in report["disks"] if d["system"] or d["name"] not in assigned]
+            managed = {pool["uuid"] for pool in cards if pool["uuid"]}
+            report["volumes"] = [v for v in report["volumes"]
+                                 if v["kind"] != "btrfs" or v["uuid"] not in managed]
+            report["cards"] = cards
             return render(entry, report)
         except (OSError, ValueError, KeyError, TypeError):
             response.status = 503

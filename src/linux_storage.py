@@ -541,6 +541,22 @@ def verify(pool: dict, write=True) -> None:
                 os.close(fd)
 
 
+def pool_usage(pool: dict) -> dict:
+    """Measure one verified subvolume. All purposes share its Btrfs space."""
+    flag, target = next(iter(pool["mounts"].items()))
+    try:
+        # Ask for identity and counts in the same row. An absent mount must
+        # never make the dashboard display free space on the system disk.
+        row = run("findmnt", "-brn", "-M", target, "-o", "UUID,FSROOT,SIZE,USED,AVAIL")
+        fsid, root, total, used, free = row.split()
+        if fsid == pool["uuid"] and root == "/@" + flag.lower():
+            return dict(fssize=int(total), fsused=int(used), fsavail=int(free))
+    except (StorageError, ValueError, OSError):
+        # Missing measurements do not invalidate a successful health check.
+        pass
+    return {}
+
+
 def condition(pool: dict) -> str:
     """Status is observational. Missing media never trigger creation or repair."""
     try:

@@ -212,6 +212,9 @@ class Manager:
         # Read-only checks never attempt to repair or format missing media.
         for pool in data["pools"]:
             pool["state"] = self.host.condition(pool)
+            # Capacity is a live observation, never part of a stored plan.
+            if pool["state"] == "READY":
+                pool["usage"] = self.host.pool_usage(pool)
         return data
 
     def plan(self, owner: str, items: list) -> dict:
