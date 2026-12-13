@@ -33,7 +33,8 @@ Die vorhandene Anfrage `{"op":"status"}` bleibt lesend. Der Socket `/run/artimes
 | `storage.status` | Aktuelle Geräte, geschützte und gesperrte Pfade, eingerichtete Verbünde und Auftragsstatus. |
 | `storage.plan` | Liste `pools` mit `name`, `devices`, `flags` und optional `mode`. Keine Änderung an Datenträgern. |
 | `storage.apply` | Einmalige Planreferenz `token`, ausdrückliche Bestätigung `confirmed` und bei Webzugriff das vom Daemon geprüfte Admin-Passwort. Keine Gerätepfade oder Befehle als Ausführungseingabe. |
-| `storage.resume` | Nur Root. Wiederaufnahme ohne erneutes Partitionieren oder Formatieren. |
+| `storage.resume` | Root oder Web-Admin mit erneutem Passwort und aktuellem Auftragsstand. Wiederaufnahme ohne erneutes Partitionieren oder Formatieren. |
+| `storage.cancel` | Abbruch eines unveröffentlichten Auftrags mit aktuellem Auftragsstand und expliziter Bestätigung. Im Web zusätzlich Admin-Passwort. |
 
 Je ein ausstehender Plan für Web und Root bleibt höchstens zehn Minuten im Speicher. Eine neue Planung derselben Schnittstelle ersetzt die vorige. Zurück zum Entwurf entwertet die Bestätigung in der Websitzung. Der Daemon prüft Referenz, SHA-256 des gespeicherten Plans und die Gerätezuordnung erneut. Eine erfolgreiche Übernahme entwertet alle übrigen Vorschauen. Das Passwort gehört weder in die Plan-Datei noch in eine Kommandozeile oder ins Journal.
 
@@ -108,6 +109,16 @@ Die erfassten Dienste erhalten systemd-Ergänzungen für Wartung und Mount-Abhä
 | READY | Validierter Verbund beziehungsweise abgeschlossener Auftrag |
 | MISSING / DEGRADED | Kein Mitglied vorhanden beziehungsweise Prüfung nicht vollständig erfolgreich |
 | ERROR | Auftrag angehalten, Wartung bleibt aktiv |
+| CANCELLED | Auftrag abgebrochen, bisherige Änderungen bleiben bestehen |
+
+### Nach einem Fehler
+
+1. In der Speicherverwaltung den fehlgeschlagenen Schritt, die [Fehlernummer](fehlernummern.md) und die Geräte prüfen. Ein laufender Auftrag lässt sich weder abbrechen noch erneut starten.
+2. Benötigt ein Auftrag im Zustand `ERROR` eine korrigierte Version, nach dem Abruf und der Vorprüfung `sudo bash install.sh --update` verwenden. Der Installer prüft, ob die Wartungsmarke zum Journal passt. Installer und Speicherauftrag teilen sich die exklusive Sperre auf `/opt`. Das Update verändert weder den Auftrag noch die Wartungsmarke.
+3. Nach erfolgreicher Btrfs-Erstellung **Prüfen und fortsetzen** wählen und das Admin-Passwort eingeben. Der Daemon prüft die Geräte und UUIDs. Er richtet fehlende Subvolumes und Mounts ein und prüft Daten- und Metadatenprofile. Danach den Status aktualisieren.
+4. Falls der Auftrag aufgegeben werden soll, **Auftrag abbrechen und Wartungsmodus beenden** öffnen, den Abbruch bestätigen und das Admin-Passwort eingeben. Im Terminal ist `sudo artimesctl storage cancel` mit interaktiver Bestätigung verfügbar.
+
+Ein Abbruch entfernt nur unveränderte Dienstabhängigkeiten des angehaltenen Auftrags. Er ist gesperrt, wenn neue Verbünde bereits übernommen, aktiv oder in der fstab eingetragen sind. Bestehende produktive Verbünde müssen bereit sein. Datenträger, geschützte Mountverzeichnisse und Protokoll bleiben erhalten. Zuvor gestoppte Dienste werden beim Abbruch nicht gestartet. Vor einem manuellen Start deren Speicherpfade prüfen.
 
 Ein nicht lesbares Journal sperrt die Speicherverwaltung. Die lesende Inventarschnittstelle bleibt separat verfügbar. Bei einem Abbruch gibt es kein Rollback gelöschter Nutzdaten und keine automatische Wiederholung. Status und Journal prüfen. Nach einem Prozessabbruch kann der letzte Phasenname mit `running=false` stehen bleiben. Bei verifizierbaren Dateisystemen kann Root mit `sudo artimesctl storage resume` die Mount- und Prüfphase erneut anstoßen. Fehlt der Nachweis über die erwartete GPT oder Dateisystem-UUID, bleibt die Wartung für die manuelle Klärung aktiv. Die Sperrdatei nicht löschen. Bereits fertiggestellte Verbünde nicht neu formatieren.
 
@@ -115,8 +126,8 @@ Ein nicht lesbares Journal sperrt die Speicherverwaltung. Die lesende Inventarsc
 
 | Ebene | Ergebnis am Entwicklungsrechner |
 |---|---|
-| Phase 2 | 25 automatisierte Tests in [test_storage.py](../tests/test_storage.py) mit simulierten Geräten, temporären Dateien, WSGI und abgefangenen Linux-Befehlen |
-| Bestehende Tests | 54 bestanden, ein Linux-spezifischer SO_PEERCRED-Test unter Windows übersprungen |
+| Phase 2 | 31 automatisierte Tests in [test_storage.py](../tests/test_storage.py) mit simulierten Geräten, temporären Dateien, WSGI und abgefangenen Linux-Befehlen |
+| Bestehende Tests | 55 bestanden, ein Linux-spezifischer SO_PEERCRED-Test unter Windows übersprungen |
 | Browser | Chrome mit isoliertem Profil und synthetischen Daten bis zur Bestätigungsseite für zwei unterschiedlich große Laufwerke mit RAID1, DATA und DOCKER. Kein echter Schreibauftrag. |
 | Ubuntu Server 26.04.x | **Nicht praktisch getestet.** Keine freigegebene VM, kein Loop- oder Hardwaretest, keine Bootabnahme. |
 

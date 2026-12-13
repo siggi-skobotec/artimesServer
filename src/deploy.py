@@ -4,6 +4,7 @@
 """Reconcile copies installed outside /opt/artimes. Invoked only by install.sh."""
 
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import stat
@@ -149,10 +150,24 @@ def apply_changes(changes: dict) -> None:
             temporary.unlink(missing_ok=True)
 
 
+def check_maintenance(directory: Path) -> None:
+    """Only allow a repair update for a recorded failure with its own marker."""
+    state = json.loads((directory / "storage.json").read_bytes())
+    job = state.get("job") if isinstance(state, dict) else None
+    if not isinstance(job, dict) or job.get("state") != "ERROR":
+        raise ValueError("Kein fehlgeschlagener Auftrag. sudo artimesctl storage status prüfen.")
+    marker = (directory / "maintenance").read_text(encoding="ascii")
+    if not marker or marker != job.get("plan"):
+        raise ValueError("Wartungssperre passt nicht zum Speicherauftrag.")
+
+
 def main() -> None:
     # Only the installer chooses the previous release and the candidate files.
     # No installation path comes from a manifest or a caller-supplied filename.
     action, previous, *paths = sys.argv[1:]
+    if action == "check-maintenance":
+        check_maintenance(Path(previous))
+        return
     if action not in ("check", "apply") or not paths:
         raise ValueError("Ungültiger Installationsauftrag")
 

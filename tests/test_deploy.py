@@ -3,6 +3,7 @@
 # See NOTICE for attribution and LICENSE for the license terms.
 """Exercise upgrades without touching the actual system directories or services."""
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +19,19 @@ import deploy
 
 
 class Upgrade(unittest.TestCase):
+    def test_repair_update_requires_matching_failed_job(self):
+        # An interrupted storage deployment retains the boot interlock.
+        marker = self.live / "maintenance"
+        marker.write_text("pending")
+        journal = self.live / "storage.json"
+        for state, plan in [("FORMATTING", "pending"), ("ERROR", "other")]:
+            journal.write_text(json.dumps(dict(job=dict(state=state, plan=plan))))
+            with self.assertRaises(ValueError):
+                deploy.check_maintenance(self.live)
+        journal.write_text(json.dumps(dict(job=dict(state="ERROR", plan="pending"))))
+        deploy.check_maintenance(self.live)
+        self.assertEqual(marker.read_text(), "pending")
+
     def setUp(self):
         # Keep three independent copies, just as on an installed server.
         sandbox = tempfile.TemporaryDirectory(dir=ROOT / "tests")

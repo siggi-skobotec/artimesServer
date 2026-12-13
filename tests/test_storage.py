@@ -59,6 +59,9 @@ class SimulatedHost:
     def guard(self, pools, marker, services):
         self.events.append("guard")
 
+    def cancel_unpublished(self, pools, services):
+        self.events.append("cancel")
+
     def stop(self, services):
         self.events.append("stop")
 
@@ -264,6 +267,32 @@ class Provision(Isolated):
         self.assertFalse(self.finish()["maintenance"])
         self.assertEqual(self.host.events.count("format"), 1)
 
+    def test_cancel_after_restart_never_replays_writes(self):
+        self.host.fail = "mount"
+        failed = self.apply([draft(["a", "b"], mode="RAID0")])
+        before = deepcopy(self.host.media)
+        self.manager = storage.Manager(self.host, self.base)
+        with self.assertRaisesRegex(StorageError, "AS-1029"):
+            self.manager.cancel("stale")
+        self.manager.cancel(failed["checkpoint"])
+        restored = storage.Manager(self.host, self.base)
+        self.assertFalse(restored.busy())
+        self.assertEqual(restored.status()["job"]["state"], "CANCELLED")
+        with self.assertRaises(StorageError):
+            restored.resume()
+        self.assertTrue(restored.plan("root", [draft()])["token"])
+        self.assertEqual(self.host.media, before)
+        self.assertNotIn("restart", self.host.events)
+        self.assertEqual(self.host.events.count("format"), 1)
+
+    def test_committed_pool_cannot_be_cancelled(self):
+        with patch.object(self.host, "restart", side_effect=StorageError("offline")):
+            result = self.apply([draft()])
+        with self.assertRaisesRegex(StorageError, "AS-1031"):
+            self.manager.cancel(result["checkpoint"])
+        self.assertTrue(self.manager.marker.exists())
+        self.assertNotIn("cancel", self.host.events)
+
     def test_concurrent_writer(self):
         entered = threading.Event()
         release = threading.Event()
@@ -277,6 +306,10 @@ class Provision(Isolated):
             self.assertTrue(entered.wait(5))
             with self.assertRaises(StorageError):
                 self.manager.plan("root", [draft()])
+            with self.assertRaises(StorageError):
+                self.manager.cancel("stale")
+            with self.assertRaises(StorageError):
+                self.manager.resume()
             self.assertTrue(self.manager.status()["maintenance"])
         finally:
             release.set()
@@ -393,6 +426,45 @@ class Adapter(Isolated):
               self.assertRaises(StorageError)):
             linux.check_members(dict(uuid="fixture", mode="RAID1"), "/fake", ["/sim/fake"])
 
+    def test_realistic_df_profile_spelling_and_mixed_profiles(self):
+        # A two-member filesystem must verify both kernel slots and both
+        # profile classes. System and GlobalReserve are independent rows.
+        paths = [Path("nvme0n1p1"), Path("nvme1n1p1")]
+        pool = dict(uuid="sim", mode="RAID0")
+        output = "Data, RAID0: total=1\nSystem, RAID1: total=2\nMetadata, RAID1: total=3"
+        with (patch("linux_storage.Path.iterdir", return_value=paths),
+              patch("linux_storage.Path.resolve", lambda path, **kw: path),
+              patch("linux_storage.run", return_value=output) as probe):
+            linux.check_members(pool, "/fake", paths)
+            for value, code in [(output + "\nData, single: total=4", 1801),
+                                (output.replace("Metadata, RAID1", "Metadata, DUP"), 1802),
+                                ("", 1801)]:
+                probe.return_value = value
+                with self.assertRaisesRegex(StorageError, f"AS-{code}.*erkannt"):
+                    linux.check_members(pool, "/fake", paths)
+
+    def test_cancel_only_removes_exact_unpublished_bindings(self):
+        pools = storage.build_plan([draft()], self.host.scan(), [])
+        services = self.host.consumers()
+        with (patch("linux_storage.UNITS", self.base),
+              patch("linux_storage.run", return_value="sim.mount"),
+              patch("linux_storage.check_fstab"),
+              patch("linux_storage.mounts", return_value={"/srv/data/disk1": []}) as mounts):
+            linux.guard(pools, self.manager.marker, services)
+            binding = next(self.base.glob("*.d/91-*.conf"))
+            original = binding.read_bytes()
+            with self.assertRaises(StorageError):
+                linux.cancel_unpublished(pools, services)
+            mounts.return_value = {}
+            binding.write_bytes(b"foreign")
+            with self.assertRaises(StorageError):
+                linux.cancel_unpublished(pools, services)
+            self.assertEqual(binding.read_bytes(), b"foreign")
+            binding.write_bytes(original)
+            linux.cancel_unpublished(pools, services)
+            self.assertFalse(binding.exists())
+            self.assertTrue(list(self.base.glob("*.d/90-*.conf")))
+
     def test_no_write_without_exact_mount(self):
         pool = dict(uuid="sim", mounts={"DATA": "/sim/data"})
         with (patch("linux_storage.identity_map", return_value=[]),
@@ -412,6 +484,8 @@ class Adapter(Isolated):
             linux.check_fstab(pool, publish=True)
             linux.check_fstab(pool, publish=True)
             linux.check_fstab(pool, verify=True)
+            with self.assertRaises(StorageError):
+                linux.check_fstab(pool, unpublished=True)
             result = target.read_bytes()
             self.assertTrue(result.startswith(original))
             self.assertEqual(result.count(b"UUID=fs"), 1)
@@ -440,6 +514,46 @@ class Adapter(Isolated):
 
 
 class Interfaces(Isolated):
+    def test_error_numbers_match_public_catalog(self):
+        # A wiki article must continue to refer to one error only. Collect
+        # explicit identifiers, including the two branches of profile checks.
+        import ast
+        import re
+        root = Path(__file__).resolve().parents[1]
+        codes = []
+        for module in ("storage", "linux_storage", "daemon", "web", "cli"):
+            source = (root / "src" / (module + ".py")).read_text(encoding="utf-8")
+            codes.extend(re.findall(r"\[AS-(\d+)\]", source))
+            for call in ast.walk(ast.parse(source)):
+                if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
+                    continue
+                if call.func.id in ("require", "StorageError"):
+                    for item in ast.walk(call.args[-1]):
+                        if isinstance(item, ast.Constant) and type(item.value) is int:
+                            codes.append(str(item.value))
+        catalog = (root / "docs/fehlernummern.md").read_text(encoding="utf-8")
+        self.assertEqual(len(codes), len(set(codes)))
+        self.assertCountEqual(codes, re.findall(r"^\| AS-(\d+)", catalog, re.M))
+
+    def test_terminal_cancel_needs_explicit_confirmation(self):
+        self.host.fail = "mount"
+        result = self.apply([draft()])
+        api = daemon.StorageAPI(self.manager)
+
+        def request(operation, **fields):
+            payload = json.dumps(dict(op="storage." + operation, **fields)).encode()
+            return api.dispatch(0, 100, payload)
+
+        with (patch("cli.storage_call", side_effect=request), patch("sys.stdout", io.StringIO()),
+              patch("sys.stdin.isatty", return_value=True),
+              patch("builtins.input", side_effect=["", "ABBRECHEN"])):
+            with self.assertRaisesRegex(StorageError, "AS-1505"):
+                cli.storage_command(["cancel"])
+            self.assertEqual(self.manager.status()["checkpoint"], result["checkpoint"])
+            cli.storage_command(["cancel"])
+        self.assertFalse(self.manager.busy())
+        self.assertEqual(self.host.events.count("format"), 1)
+
     def test_cli_no_confirmation(self):
         plan = self.base / "input.json"
         plan.write_text(json.dumps([draft()]))
@@ -513,18 +627,30 @@ class Interfaces(Isolated):
         csrf = token(html)
         visit("/storage", {"csrf": "bad"}, 403)
         form = {"csrf": csrf, "count": "1", "name-0": "media", "flags-0": ["DOCKER", "DATA"],
-                "devices-0": ["a", "b"], "action": "preview"}
+                "devices-0": ["a", "b"], "mode-0": "RAID0", "action": "preview"}
         self.assertIn("Verbund 2", visit("/storage", dict(form, action="add")))
         preview = visit("/storage", form)
         self.assertIn("/sim/a · USB", preview)
         self.assertIn("/sim/b · SATA", preview)
         self.assertIn(storage.WARNING, preview)
         self.assertIn("/srv/docker/media", preview)
-        self.assertIn("RAID1", preview)
+        self.assertIn("RAID0", preview)
         self.assertFalse(self.host.events)
         confirmation = dict(csrf=csrf, token=token(preview, "token"), loss="yes",
                             action="apply", password="test")
-        visit("/storage", confirmation, 303)
+        # Reproduce the old saved message, then recover through the actual
+        # password-protected browser flow without issuing another mkfs.
+        with patch.object(self.host, "mount_pool", side_effect=StorageError("Data-Profil muss raid0 sein.")):
+            visit("/storage", confirmation, 303)
+            self.assertTrue(self.finish()["maintenance"])
+        stopped = visit("/storage")
+        self.assertIn("AS-1900", stopped)
+        self.assertIn("Prüfen und fortsetzen", stopped)
+        recovery = dict(csrf=csrf, checkpoint=token(stopped, "checkpoint"), password="test")
+        with patch("daemon.auth.verify", return_value=False):
+            self.assertIn("Admin-Passwort falsch", visit("/storage", dict(recovery, action="resume")))
+        self.assertIn("Abbruch des angezeigten", visit("/storage", dict(recovery, action="cancel")))
+        visit("/storage", dict(recovery, action="resume"), 303)
         self.assertFalse(self.finish()["maintenance"])
         ready = visit("/storage")
         self.assertIn("READY", ready)
@@ -532,3 +658,17 @@ class Interfaces(Isolated):
         self.assertIn("SATA · b", ready)
         visit("/storage", confirmation)
         self.assertEqual(self.host.events.count("format"), 1)
+
+        # A second failed job can be abandoned, leaving the first pool
+        # registered and exposing the planner again after the redirect.
+        self.host.fail = "mount"
+        self.apply([draft(["c"], name="extra")])
+        halted = visit("/storage")
+        cancel = dict(recovery, action="cancel", cancel_confirm="yes")
+        self.assertIn("AS-1029", visit("/storage", cancel))
+        cancel["checkpoint"] = token(halted, "checkpoint")
+        visit("/storage", cancel, 303)
+        restored = visit("/storage")
+        self.assertIn("Neue Verbünde planen", restored)
+        self.assertIn("CANCELLED", restored)
+        self.assertEqual([p["name"] for p in self.manager.status()["pools"]], ["media"])

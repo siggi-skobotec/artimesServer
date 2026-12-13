@@ -258,16 +258,24 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
                 # Any edit, cancellation or confirmation consumes the local
                 # preview. A stale browser tab cannot submit a newer draft.
                 token = entry.pop("plan", None)
-                if action == "apply":
-                    require(token and token == request.forms.get("token"), "Plan erneut prüfen.")
-                    require(request.forms.get("loss") == "yes", "Bestätigung fehlt.")
+                if action in ("resume", "cancel"):
+                    # The daemon compares the rendered checkpoint with its
+                    # durable job. No paths or modified plans are accepted.
+                    storage_call(action, checkpoint=request.forms.get("checkpoint", ""),
+                                 confirmed=request.forms.get("cancel_confirm") == "yes",
+                                 password=request.forms.getunicode("password", ""))
+                    entry.pop("draft", None)
+                    redirect("/storage", 303)
+                elif action == "apply":
+                    require(token and token == request.forms.get("token"), "Plan erneut prüfen.", 1401)
+                    require(request.forms.get("loss") == "yes", "Bestätigung fehlt.", 1402)
                     storage_call("apply", confirmed=True, token=token,
                                  password=request.forms.getunicode("password", ""))
                     entry.pop("draft", None)
                     redirect("/storage", 303)
                 elif action != "back":
                     count = int(request.forms.get("count", "0"))
-                    require(1 <= count <= 64, "Ungültige Anzahl Verbünde.")
+                    require(1 <= count <= 64, "Ungültige Anzahl Verbünde.", 1403)
                     draft = []
                     for index in range(count):
                         if action == f"remove-{index}":
@@ -293,12 +301,12 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
         except StorageError as error:
             message = str(error)
         except (OSError, ValueError):
-            message = "Auftragsstatus prüfen. Keine automatische Wiederholung."
+            message = "[AS-1902] Antwort fehlt. Auftragsstatus prüfen. Keine automatische Wiederholung."
 
         try:
             data = storage_call("status")
         except (StorageError, OSError, ValueError) as error:
-            message = f"Speicherstatus nicht verfügbar. {error}"
+            message = f"[AS-1903] Speicherstatus nicht verfügbar. {error}"
         return storage_page.render(csrf=entry["csrf"], data=data, draft=draft, preview=preview,
                                    message=message, size=size, flags=FLAGS, modes=PROFILES,
                                    disk_caption=disk_caption)

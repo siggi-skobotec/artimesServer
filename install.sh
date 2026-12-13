@@ -347,14 +347,25 @@ check_service_paths() {
             fail "Eigentümer und Rechte des Anzeigeverzeichnisses prüfen: $state"
     fi
 
-    # Never switch the executable underneath a running or interrupted job.
+    # A failed job may need a new release to recover. Only an explicit
+    # update may proceed, holding the same /opt lock as the storage worker.
+    # Never remove the boot interlock or resume work during installation.
     local journal=/var/lib/artimes-storage
     reject_link "$journal"
     if [[ -e $journal ]]; then
         [[ -d $base ]] || fail "Fremdbestand: $journal"
         safe_dir "$journal"
         [[ $(stat -c %a "$journal") == 700 ]] || fail "Journalrechte prüfen: $journal"
-        [[ ! -e $journal/maintenance ]] || fail "Speicherwartung aktiv. artimesctl storage status prüfen."
+        reject_link "$journal/maintenance"
+        if [[ -e $journal/maintenance ]]; then
+            if [[ $mode == --install ]]; then
+                fail "Speicherwartung aktiv. Für einen angehaltenen Auftrag --update verwenden."
+            fi
+            reject_link "$journal/storage.json"
+            python3 -IB src/deploy.py check-maintenance "$journal"
+            echo "Speicherauftrag angehalten. Die Wartung bleibt nach dem Update aktiv."
+            echo "Anschließend unter Speicherverwaltung den Auftrag prüfen und fortsetzen."
+        fi
     fi
 
     for name in "${services[@]}"; do
@@ -509,7 +520,7 @@ preflight() {
     # Only an actual installation needs to exclude another writer.
     if [[ $mode != --check ]]; then
         exec 9</opt
-        flock -n 9 || fail "Andere Installation aktiv"
+        flock -n 9 || fail "Installation oder Speicherauftrag läuft. Bitte Abschluss abwarten."
     fi
 
     find_installation

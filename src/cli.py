@@ -78,6 +78,19 @@ def storage_command(arguments: list[str]) -> int:
     """Always review the daemon's current plan, even for an existing JSON file."""
     if arguments in (["status"], ["resume"]):
         result = storage_call(arguments[0])
+    elif arguments == ["cancel"]:
+        # A manual fallback when the web interface is unavailable. Bind
+        # confirmation to the exact failed attempt displayed in this terminal.
+        status = storage_call("status")
+        checkpoint = status.get("checkpoint")
+        if not checkpoint:
+            raise StorageError("Kein angehaltener Speicherauftrag.", 1504)
+        job = status["job"]
+        print("Auftrag", job["id"], "·", ", ".join(p["name"] for p in job["pools"]))
+        print("Bereits erfolgte Änderungen bleiben bestehen. Gestoppte Dienste bleiben aus.")
+        if not sys.stdin.isatty() or input("Zum Abbrechen ABBRECHEN eingeben: ") != "ABBRECHEN":
+            raise StorageError("Auftrag bleibt angehalten.", 1505)
+        result = storage_call("cancel", checkpoint=checkpoint, confirmed=True)
     elif len(arguments) == 2 and arguments[0] in ("plan", "apply"):
         items = json.loads(Path(arguments[1]).read_text(encoding="utf-8"))
         preview = storage_call("plan", pools=items)
@@ -97,12 +110,12 @@ def storage_command(arguments: list[str]) -> int:
         if arguments[0] == "plan":
             return 0
         if not sys.stdin.isatty():
-            raise StorageError("Bestätigung im interaktiven Terminal erforderlich.")
+            raise StorageError("Bestätigung im interaktiven Terminal erforderlich.", 1501)
         if input("Für diesen Plan DATENVERLUST eingeben: ") != "DATENVERLUST":
-            raise StorageError("Abgebrochen. Keine Datenträger geändert.")
+            raise StorageError("Abgebrochen. Keine Datenträger geändert.", 1502)
         result = storage_call("apply", token=preview["token"], confirmed=True)
     else:
-        raise StorageError("artimesctl storage status | plan DATEI | apply DATEI | resume")
+        raise StorageError("artimesctl storage status | plan DATEI | apply DATEI | resume | cancel", 1503)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 

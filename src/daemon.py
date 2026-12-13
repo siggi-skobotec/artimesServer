@@ -39,20 +39,20 @@ class StorageAPI:
             now = time.monotonic()
             while self.attempts and self.attempts[0] <= now - 60:
                 self.attempts.popleft()
-            require(len(self.attempts) < 5, "Zu viele Versuche. Eine Minute warten.")
+            require(len(self.attempts) < 5, "Zu viele Versuche. Eine Minute warten.", 1301)
             self.attempts.append(now)
-            require(isinstance(password, str) and len(password) <= 256, "Admin-Passwort fehlt.")
-            require(auth.verify(auth.accounts(), "admin", password), "Admin-Passwort falsch.")
+            require(isinstance(password, str) and len(password) <= 256, "Admin-Passwort fehlt.", 1302)
+            require(auth.verify(auth.accounts(), "admin", password), "Admin-Passwort falsch.", 1303)
             self.attempts.pop()
 
     def dispatch(self, uid: int, web_uid: int, message: bytes) -> dict:
-        require(uid in (0, web_uid), "Zugriff verweigert.")
+        require(uid in (0, web_uid), "Zugriff verweigert.", 1304)
         request = json.loads(message)
-        require(isinstance(request, dict), "Ungültige Anfrage.")
+        require(isinstance(request, dict), "Ungültige Anfrage.", 1305)
         operation = request.get("op")
         owner = "root" if uid == 0 else "web"
         manager = self.manager
-        require(manager is not None, "Speicherjournal nicht lesbar. Keine Speicherfreigabe.")
+        require(manager is not None, "Speicherjournal nicht lesbar. Keine Speicherfreigabe.", 1306)
         if operation == "storage.status":
             result = manager.status()
             try:
@@ -61,18 +61,28 @@ class StorageAPI:
                 # The recovery journal must stay accessible even if a failed
                 # disk prevents a complete topology scan.
                 result["disks"] = []
-                result["scan_error"] = str(error)
+                result["scan_error"] = str(error) if isinstance(error, StorageError) else (
+                    "[AS-1904] Geräteübersicht unvollständig. Systemprotokoll prüfen.")
             return result
         if operation == "storage.plan":
             return manager.plan(owner, request.get("pools"))
         if operation == "storage.apply":
-            require(request.get("confirmed") is True, "Datenverlust nicht bestätigt.")
+            require(request.get("confirmed") is True, "Datenverlust nicht bestätigt.", 1307)
             if uid != 0:
                 self.authenticate(request.get("password"))
             return manager.apply(owner, request.get("token"))
-        if operation == "storage.resume" and uid == 0:
-            return manager.resume()
-        raise StorageError("Unbekannte oder nicht erlaubte Operation.")
+        if operation in ("storage.resume", "storage.cancel"):
+            checkpoint = request.get("checkpoint")
+            if uid != 0:
+                require(isinstance(checkpoint, str) and checkpoint,
+                        "Auftragsstand fehlt. Bitte Status aktualisieren.", 1308)
+                self.authenticate(request.get("password"))
+            if operation == "storage.resume":
+                return manager.resume(checkpoint)
+            require(checkpoint and request.get("confirmed") is True,
+                    "Abbruch des angezeigten Auftrags bestätigen.", 1309)
+            return manager.cancel(checkpoint)
+        raise StorageError("Unbekannte oder nicht erlaubte Operation.", 1312)
 
 
 def peer_uid(conn: socket.socket) -> int:
@@ -142,7 +152,7 @@ def status() -> dict:
 def storage_call(operation: str, **fields) -> dict:
     """Send only structured requests. No credentials in process arguments."""
     message = json.dumps(dict(op="storage." + operation, **fields)).encode() + b"\n"
-    require(len(message) <= REQUEST_LIMIT, "Speicherplan zu groß.")
+    require(len(message) <= REQUEST_LIMIT, "Speicherplan zu groß.", 1310)
     return exchange(message)
 
 
@@ -163,7 +173,11 @@ def exchange(message: bytes) -> dict:
         raise ValueError("Status nicht verfügbar")
     if data.get("ok") is not True:
         if message != REQUEST:
-            raise StorageError(data.get("error", "Speicherdienst nicht verfügbar."))
+            reason = data.get("error", "Speicherdienst nicht verfügbar.")
+            if not isinstance(reason, str) or not reason.startswith("[AS-"):
+                raise StorageError("Speicherdienst konnte die Anfrage nicht verarbeiten. "
+                                   "Dienstprotokoll prüfen.", 1313)
+            raise StorageError(reason)
         raise ValueError("Status nicht verfügbar")
     if not isinstance(data.get("status"), dict):
         raise ValueError("Status nicht verfügbar")
@@ -191,7 +205,7 @@ def main() -> None:
             manager = Manager(linux_storage, linux_storage.STATE)
             if not manager.path.exists():
                 require(b"# BEGIN ArtimesServer " not in linux_storage.FSTAB.read_bytes(),
-                        "Speicherjournal fehlt bei vorhandenen Artimes-Mounts.")
+                        "Speicherjournal fehlt bei vorhandenen Artimes-Mounts.", 1311)
         except (OSError, ValueError, StorageError) as error:
             logging.error("Speicherverwaltung gesperrt: %s", error)
             manager = None

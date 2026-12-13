@@ -66,6 +66,12 @@ sudo bash install.sh --check
 
 Wenn die angezeigten Änderungen passen, führe `sudo bash install.sh --install` erneut aus. Konten, Port und Domain bleiben erhalten.
 
+### Speicherauftrag angehalten
+
+Bei `ERROR` prüfe unter **Speicherverwaltung** den letzten Schritt und die [Fehlernummer](docs/fehlernummern.md). Falls die Fehlerbehebung ein Update benötigt, verwende nach der Vorprüfung `sudo bash install.sh --update`. Die Wartung bleibt dabei aktiv.
+
+Mit **Prüfen und fortsetzen** verwendest du das angelegte Btrfs ohne erneute Formatierung. **Auftrag abbrechen und Wartungsmodus beenden** verwirft einen noch nicht eingebundenen oder eingetragenen Auftrag. Bereits vorgenommene Änderungen bleiben bestehen. [Details zur Wiederaufnahme](docs/phase2.md#wartungsmodus-und-ausfälle)
+
 ## Dokumentation
 
 - [Betrieb, Updates und Passwort zurücksetzen](docs/betrieb.md)

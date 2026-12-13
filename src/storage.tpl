@@ -36,15 +36,44 @@
     % if job:
       <section>
         <div class="line">
-          <strong>{{'Wartungsmodus aktiv' if data['maintenance'] else 'Letzter Auftrag'}}</strong>
+          <strong>{{'Wartungsmodus aktiv' if data['maintenance'] else 'Auftrag abgebrochen' if job['state'] == 'CANCELLED' else 'Letzter Auftrag'}}</strong>
           <b class="badge">{{job['state']}}</b>
         </div>
-        <p>Letzter erfolgreicher Schritt · {{job['last'] or 'Noch keiner'}}</p>
-        % if job['error']:
+        <p>{{'Ergebnis' if job['state'] == 'CANCELLED' else 'Letzter erfolgreicher Schritt'}} · {{job['last'] or 'Noch keiner'}}</p>
+        % if job['error'] and not data['running']:
+          % steps = [label for stamp,phase,label in job['log'] if phase != 'ERROR']
+          % if steps:
+            <p>Fehler beim Schritt · {{steps[-1]}}</p>
+          % end
           <p role="alert">{{job['error']}}</p>
         % end
         % if data['maintenance'] and not data['running']:
-          <p>Auftrag angehalten. Prüfen Sie den Zustand am Server. Keine automatische Wiederholung.</p>
+          % for pool in job['pools']:
+            <p><b>{{pool['name']}} · {{pool['mode']}}</b> · {{', '.join(m['path'] for m in pool['members'])}} (laut Auftrag)</p>
+          % end
+          <p>Der Auftrag ist angehalten. Fortsetzen prüft die vorhandenen Dateisysteme und richtet fehlende Mounts ein. Es wird weder neu partitioniert noch formatiert.</p>
+          <form method="post" action="/storage">
+            <input type="hidden" name="csrf" value="{{csrf}}">
+            <input type="hidden" name="checkpoint" value="{{data['checkpoint']}}">
+            <label>ArtimesServer-Passwort für admin
+              <input type="password" name="password" autocomplete="current-password" maxlength="256" required>
+            </label>
+            <button type="submit" name="action" value="resume">Prüfen und fortsetzen</button>
+          </form>
+          <p>Serverprotokoll für die Fehlersuche <code>sudo journalctl -u artimes-rctrl -n 50</code></p>
+          <details>
+            <summary>Auftrag abbrechen und Wartungsmodus beenden</summary>
+            <p>Nur möglich, solange kein neuer Verbund aktiv oder dauerhaft eingetragen ist. Bereits erfolgte Änderungen bleiben bestehen. Gestoppte Dienste bleiben aus.</p>
+            <form method="post" action="/storage">
+              <input type="hidden" name="csrf" value="{{csrf}}">
+              <input type="hidden" name="checkpoint" value="{{data['checkpoint']}}">
+              <label><input type="checkbox" name="cancel_confirm" value="yes" required> Auftrag aufgeben. Bereits gelöschte Daten werden nicht wiederhergestellt.</label>
+              <label>ArtimesServer-Passwort für admin
+                <input type="password" name="password" autocomplete="current-password" maxlength="256" required>
+              </label>
+              <button type="submit" class="danger" name="action" value="cancel">Abbrechen und Wartung beenden</button>
+            </form>
+          </details>
         % end
         <details>
           <summary>Protokoll · {{job['id']}}</summary>

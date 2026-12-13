@@ -6,6 +6,7 @@
 from copy import deepcopy
 from hashlib import sha256
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -34,10 +35,15 @@ Der Systemdatenträger und alle nicht ausgewählten Datenträger bleiben unverä
 class StorageError(Exception):
     """Only operator-facing diagnostics may cross the daemon boundary."""
 
+    def __init__(self, message: str, code: int = 0):
+        # A daemon response already contains the original public identifier.
+        # Never derive IDs from translated text, device names or line numbers.
+        super().__init__(f"[AS-{code}] {message}" if code else message)
 
-def require(condition, message: str) -> None:
+
+def require(condition, message: str, code: int) -> None:
     if not condition:
-        raise StorageError(message)
+        raise StorageError(message, code)
 
 
 def digest(value) -> str:
@@ -63,24 +69,24 @@ def capacity(mode: str, sizes: list[int]) -> int:
 
 def specification(item: dict) -> dict:
     """Normalize order so equivalent drafts are true no-ops."""
-    require(isinstance(item, dict), "Ungültiger Verbund.")
-    require(set(item) <= {"name", "devices", "mode", "flags"}, "Unbekanntes Planfeld.")
+    require(isinstance(item, dict), "Ungültiger Verbund.", 1001)
+    require(set(item) <= {"name", "devices", "mode", "flags"}, "Unbekanntes Planfeld.", 1002)
     name = item.get("name")
     require(isinstance(name, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,255}", name),
-            "Name ungültig. Erlaubt sind A–Z, a–z, 0–9, - und _.")
+            "Name ungültig. Erlaubt sind A–Z, a–z, 0–9, - und _.", 1003)
     devices = item.get("devices")
     flags = item.get("flags")
     for values in (devices, flags):
         require(isinstance(values, list) and values and all(isinstance(s, str) for s in values),
-                "Mindestens einen Datenträger und einen Zweck auswählen.")
-        require(len(set(values)) == len(values), "Doppelte Zuordnung im Verbund.")
-    require(set(flags) <= set(FLAGS), "Unbekannter Verwendungszweck.")
+                "Mindestens einen Datenträger und einen Zweck auswählen.", 1004)
+        require(len(set(values)) == len(values), "Doppelte Zuordnung im Verbund.", 1005)
+    require(set(flags) <= set(FLAGS), "Unbekannter Verwendungszweck.", 1006)
     mode = item.get("mode", "SINGLE" if len(devices) == 1 else "RAID1")
-    require(isinstance(mode, str) and mode in PROFILES, "Ungültiger RAID-Modus.")
+    require(isinstance(mode, str) and mode in PROFILES, "Ungültiger RAID-Modus.", 1007)
     count = PROFILES[mode][0]
-    require(len(devices) >= count, f"{mode} benötigt mindestens {count} Datenträger.")
+    require(len(devices) >= count, f"{mode} benötigt mindestens {count} Datenträger.", 1008)
     if mode == "SINGLE":
-        require(len(devices) == 1, "SINGLE benötigt genau einen Datenträger.")
+        require(len(devices) == 1, "SINGLE benötigt genau einen Datenträger.", 1009)
     return dict(name=name, devices=sorted(devices), mode=mode, flags=sorted(flags))
 
 
@@ -90,16 +96,16 @@ def spec_of(pool: dict) -> dict:
 
 def available(disks: list[dict], key: str) -> dict:
     matches = [disk for disk in disks if disk["key"] == key]
-    require(key and len(matches) == 1, "Datenträger fehlt oder Kennung ist mehrdeutig.")
+    require(key and len(matches) == 1, "Datenträger fehlt oder Kennung ist mehrdeutig.", 1010)
     disk = matches[0]
-    require(disk["system"] is False, "Systemdatenträger sind immer gesperrt.")
-    require(not disk["blocked"], f"{disk['path']} gesperrt: {disk['blocked']}")
+    require(disk["system"] is False, "Systemdatenträger sind immer gesperrt.", 1011)
+    require(not disk["blocked"], f"{disk['path']} gesperrt: {disk['blocked']}", 1012)
     return disk
 
 
 def build_plan(items: list, disks: list, existing: list) -> list:
     """Only add pools. Omission never deletes a live pool or releases its members."""
-    require(isinstance(items, list) and len(items) <= 64, "Ungültige Verbundliste.")
+    require(isinstance(items, list) and len(items) <= 64, "Ungültige Verbundliste.", 1013)
     live = {p["name"].casefold(): p for p in existing}
     taken = {key for p in existing for key in p["devices"]}
     docker = any("DOCKER" in p["flags"] for p in existing)
@@ -109,16 +115,16 @@ def build_plan(items: list, disks: list, existing: list) -> list:
         spec = specification(item)
         name = spec["name"]
         folded = name.casefold()
-        require(folded not in names, "Verbundname mehrfach vergeben.")
+        require(folded not in names, "Verbundname mehrfach vergeben.", 1014)
         names.add(folded)
         if folded in live:
-            require(spec == spec_of(live[folded]), "Änderung bestehender Verbünde nicht unterstützt.")
+            require(spec == spec_of(live[folded]), "Änderung bestehender Verbünde nicht unterstützt.", 1015)
             continue
 
-        require(not taken.intersection(spec["devices"]), "Datenträger bereits zugeordnet.")
+        require(not taken.intersection(spec["devices"]), "Datenträger bereits zugeordnet.", 1016)
         taken.update(spec["devices"])
         if "DOCKER" in spec["flags"]:
-            require(not docker, "Nur ein DOCKER-Verbund ist zulässig.")
+            require(not docker, "Nur ein DOCKER-Verbund ist zulässig.", 1017)
             docker = True
 
         members = [deepcopy(available(disks, key)) for key in spec["devices"]]
@@ -172,10 +178,10 @@ class Manager:
         if self.path.exists():
             self.state = json.loads(self.path.read_text(encoding="utf-8"))
             require(isinstance(self.state, dict) and set(self.state) == {"pools", "job"},
-                    "Unbekanntes Speicherjournal.")
-            require(isinstance(self.state["pools"], list), "Ungültige Verbundliste.")
+                    "Unbekanntes Speicherjournal.", 1018)
+            require(isinstance(self.state["pools"], list), "Ungültige Verbundliste.", 1019)
         elif self.marker.exists() or any(directory.glob("job-*.json")):
-            raise StorageError("Speicherjournal fehlt trotz früherer Vorgänge.")
+            raise StorageError("Speicherjournal fehlt trotz früherer Vorgänge.", 1020)
 
     def save(self) -> None:
         atomic(self.path, json.dumps(self.state, ensure_ascii=False, indent=2).encode())
@@ -184,12 +190,25 @@ class Manager:
         if self.running or self.marker.exists():
             return True
         job = self.state["job"]
-        return job is not None and job["state"] != "READY"
+        return job is not None and job["state"] not in ("READY", "CANCELLED")
 
     def status(self) -> dict:
         with self.lock:
             data = deepcopy(self.state)
             data.update(maintenance=self.busy(), running=self.running)
+            job = data["job"]
+            if job and data["maintenance"] and not self.running:
+                # Bind browser actions to this exact failure, even after
+                # another retry of the same job from a second browser tab.
+                data["checkpoint"] = digest(job)
+                # Old releases stored only the expected profile. Keep the
+                # historical log intact and never invent an observed value.
+                if re.fullmatch(r"(Data|Metadata)-Profil muss [a-z0-9]+ sein\.", job["error"]):
+                    job["error"] = (
+                        "[AS-1900] " + job["error"] +
+                        " Die frühere Version hat den Messwert nicht gespeichert und "
+                        "konnte Großschreibung als Abweichung werten. Bitte fortsetzen, "
+                        "um das vorhandene Dateisystem erneut zu prüfen.")
         # Read-only checks never attempt to repair or format missing media.
         for pool in data["pools"]:
             pool["state"] = self.host.condition(pool)
@@ -197,7 +216,7 @@ class Manager:
 
     def plan(self, owner: str, items: list) -> dict:
         with self.lock:
-            require(not self.busy(), "Wartungsmodus aktiv. Vorgang prüfen.")
+            require(not self.busy(), "Wartungsmodus aktiv. Vorgang prüfen.", 1021)
             self.pending.pop(owner, None)
             pools = build_plan(items, self.host.scan(), self.state["pools"])
             if not pools:
@@ -210,17 +229,17 @@ class Manager:
     def apply(self, owner: str, token: str) -> dict:
         """Consume the exact preview once. No new configuration is accepted here."""
         with self.lock:
-            require(not self.busy(), "Wartungsmodus aktiv.")
+            require(not self.busy(), "Wartungsmodus aktiv.", 1022)
             pending = self.pending.pop(owner, None)
-            require(pending and pending[0] > time.monotonic(), "Plan abgelaufen. Neu prüfen.")
+            require(pending and pending[0] > time.monotonic(), "Plan abgelaufen. Neu prüfen.", 1023)
             _, expected, fingerprint, pools = pending
             require(isinstance(token, str) and token == expected and digest(pools) == fingerprint,
-                    "Bestätigung passt nicht zum Plan.")
+                    "Bestätigung passt nicht zum Plan.", 1024)
             live = self.host.scan()
             for pool in pools:
                 for member in pool["members"]:
                     require(available(live, member["key"]) == member,
-                            "Identität oder Topologie geändert. Neu planen.")
+                            "Identität oder Topologie geändert. Neu planen.", 1025)
             self.host.preflight(pools)
             self.pending.clear()
 
@@ -239,7 +258,7 @@ class Manager:
                     # Later failures may already have changed partition tables.
                     raise StorageError(
                         f"Dienstprüfung fehlgeschlagen. Keine Datenträger geändert. {error} "
-                        "Serverprotokoll mit „sudo journalctl -u artimes-rctrl -n 50“ ansehen."
+                        "Serverprotokoll mit „sudo journalctl -u artimes-rctrl -n 50“ ansehen.", 1026
                     ) from None
                 self.state["job"] = dict(id=str(uuid.uuid4()), plan=fingerprint, pools=pools,
                                          services=services, state="PREPARING", log=[], last="", error="")
@@ -257,25 +276,66 @@ class Manager:
             worker.start()
         except RuntimeError:
             self.running = False
-            raise StorageError("Speicherauftrag konnte nicht gestartet werden.") from None
+            raise StorageError("Speicherauftrag konnte nicht gestartet werden.", 1027) from None
         return {"job": self.state["job"]["id"]}
 
-    def resume(self) -> dict:
-        """Root-only recovery. Never replay a partition or format command."""
+    def interrupted(self, checkpoint: str | None) -> dict:
+        """Caller holds the manager lock. Only local root can omit a checkpoint."""
+        job = self.state["job"]
+        require(job and self.busy() and not self.running, "Kein unterbrochener Vorgang.", 1028)
+        require(checkpoint is None or checkpoint == digest(job),
+                "Auftrag inzwischen geändert. Bitte den Status aktualisieren.", 1029)
+        if self.marker.exists():
+            require(self.marker.read_text(encoding="ascii") == job["plan"],
+                    "Wartungssperre gehört zu einem anderen Auftrag. Journal prüfen.", 1030)
+        return job
+
+    def cancel(self, checkpoint: str) -> dict:
+        """Retire an unpublished job without modifying any disk or mount."""
+        with self.lock, self.host.acquire():
+            job = self.interrupted(checkpoint)
+            committed = {p["id"] for p in self.state["pools"]}
+            require(not any(p["id"] in committed for p in job["pools"]),
+                    "Verbund bereits übernommen. Bitte die Prüfung fortsetzen.", 1031)
+            # Keep the marker until cleanup and its terminal state are durable.
+            # A crash before unlink can safely repeat this exact cleanup.
+            for pool in self.state["pools"]:
+                if pool["flags"] != ["BACKUP"]:
+                    require(self.host.condition(pool) == "READY",
+                            f"Bestehender Verbund {pool['name']} nicht bereit. Mounts prüfen.", 1034)
+            self.host.cancel_unpublished(job["pools"], job["services"])
+            self.pending.clear()
+            updated = deepcopy(job)
+            note = "Abgebrochen. Bisherige Änderungen bleiben bestehen. Dienste nicht neu gestartet."
+            updated.update(state="CANCELLED", last=note, error="")
+            updated["log"].append([int(time.time()), "CANCELLED", note])
+            self.state["job"] = updated
+            try:
+                self.save()
+            except Exception:
+                self.state["job"] = job
+                raise
+            self.marker.unlink(missing_ok=True)
+            return {"job": updated["id"]}
+
+    def resume(self, checkpoint: str | None = None) -> dict:
+        """Never replay a partition or format command."""
         with self.lock:
-            job = self.state["job"]
-            require(job and self.busy() and not self.running, "Kein unterbrochener Vorgang.")
+            job = self.interrupted(checkpoint)
+            require(job["state"] != "CANCELLED", "Abbruch abschließen. Auftrag nicht fortsetzbar.", 1032)
             # A crash can occur after mkfs returns but before recording its
             # result. Only adopt the precommitted UUID on the exact new GPTs.
             for pool in job["pools"]:
                 if not pool["uuid"]:
                     require(all("partition" in m for m in pool["members"]),
-                            "Partitionierung unvollständig. Manuelle Prüfung erforderlich.")
+                            "Partitionierung unvollständig. Manuelle Prüfung erforderlich.", 1033)
                     candidate = dict(pool, uuid=pool["expected_uuid"])
                     self.host.identity_map(candidate)
-                    pool["uuid"] = pool["expected_uuid"]
             self.lease = self.host.acquire()
             try:
+                for pool in job["pools"]:
+                    if not pool["uuid"]:
+                        pool["uuid"] = pool["expected_uuid"]
                 atomic(self.marker, job["plan"].encode())
                 return self.start(True)
             except Exception:
@@ -338,7 +398,8 @@ class Manager:
                       job["services"], self.state["pools"])
             # Install every mount dependency before releasing the boot guard.
             self.marker.unlink()
-            self.host.restart(job["services"])
+            self.step(None, "VERIFYING", "Dienste starten und prüfen", self.host.restart,
+                      job["services"])
             with self.lock:
                 job.update(state="READY", error="", last="Dienste freigegeben")
                 job["log"].append([int(time.time()), "READY", job["last"]])
@@ -348,7 +409,12 @@ class Manager:
             with self.lock:
                 if pool:
                     pool["state"] = "ERROR"
-                job.update(state="ERROR", error=str(error)[:1000])
+                detail = str(error)[:1000]
+                if not isinstance(error, StorageError):
+                    logging.exception("Storage job %s failed", job["id"])
+                    detail = "[AS-1901] Unerwarteter Fehler. Serverprotokoll mit Auftrags-ID prüfen."
+                logging.error("Speicherauftrag %s · %s · %s", job["id"], job["state"], detail)
+                job.update(state="ERROR", error=detail)
                 job["log"].append([int(time.time()), "ERROR", job["error"]])
                 atomic(self.marker, job["plan"].encode())
                 self.save()
