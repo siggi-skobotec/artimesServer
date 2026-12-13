@@ -64,7 +64,7 @@ def compose_config(spec: dict, state: Path, images: dict, domain: str) -> dict:
         healthcheck=probe("healthcheck.sh", "--connect", "--innodb_initialized"))
     services["redis"] = service("redis", ["backend"], [secret("redis.conf"), secret("redis")],
         command=["redis-server", "/run/secrets/redis.conf"], tmpfs=["/data"],
-        healthcheck=probe("sh", "-ec", 'REDISCLI_AUTH="$(cat /run/secrets/redis)" redis-cli ping | grep -q PONG'))
+        healthcheck=probe("sh", "-ec", 'REDISCLI_AUTH="$$(cat /run/secrets/redis)" redis-cli ping | grep -q PONG'))
 
     # The official autoconfig.php requires the complete file-based trio.
     # No Nextcloud administrator variables are supplied, even during retries.
@@ -131,6 +131,7 @@ class Nextcloud(Package):
         name = domain_name(self.record.get("domain") or domain)
         self.record.update(domain=name, state="Installation läuft", url="https://"+name)
         self.prepare()
+        self.check_project()
         self.step("Technische Zugangsdaten prüfen")
         self.credentials()
         if not (self.state / "deployment.json").exists():
@@ -159,6 +160,8 @@ class Nextcloud(Package):
 
     def deploy(self, images: dict):
         config = compose_config(self.spec, self.state, images, self.record["domain"])
+        for resource in [*config["services"].values(), *config["networks"].values()]:
+            resource["labels"] = {"artimes.owner": self.record["owner"]}
         write(self.state / "compose.json", config)
         write(self.state / "manifest.json", self.spec)
         self.compose("config", "--quiet")
@@ -287,3 +290,267 @@ class Nextcloud(Package):
                     passwords={n:self.secret(n) for n in ("root", "mysql", "redis", "harp", "setup")},
                     warning="Vertraulich. Verschlüsselt aufbewahren. Zugang zur Einrichtung mit setup.",
                     recovery="Gesamtes state-Subvolume und Datenbank sichern. Images per Digest laden.")
+
+    def allowed(self, action):
+        """Refuse implicit restarts and retries of an unfinished migration."""
+        r = self.record
+        if r.get("pending") or r.get("interrupted") in ("update", "recover"):
+            check(action == "recover", "[AS-2068] Wiederherstellung vor weiteren Aktionen prüfen.")
+        elif action == "install":
+            check(not r.get("installed"), "[AS-2069] Bereits installiert.")
+        elif action in ("dump", "check", "update"):
+            check(r.get("desired") and r.get("configured") and r["state"] == READY,
+                  "[AS-2070] Paket ist nicht betriebsbereit.")
+        elif action in ("start", "restart", "stop", "monitor"):
+            check(r.get("installed"), "[AS-2071] Paket nicht installiert.")
+
+    def due(self, now):
+        """The timer only acts in the current local slot. No daytime update catch-up."""
+        r = self.record
+        if not r.get("installed") or not r.get("desired") or r.get("interrupted") or r.get("pending"):
+            return None
+        if r.get("boot") != boot_id() or not ROUTE.exists():
+            return "start"
+        # A global storage job may have stopped and restarted the engine.
+        # No Docker restart policy may bypass the persisted desired state.
+        if not any(c["State"] == "running" for c in self.containers()):
+            return "start"
+        if not r.get("configured"):
+            return "monitor" if self.installed() else None
+        cfg = r["settings"]
+        if now.minute == 0:
+            today = now.date().isoformat()
+            if cfg["automatic"] and now.hour == cfg["hour"] and r.get("update_slot") != today:
+                r["update_slot"] = today
+                return "update"
+            slot = now.strftime("%Y%m%d%H")
+            if cfg["scheduled"] and now.hour % cfg["interval"] == 0 and r.get("dump_slot") != slot:
+                r["dump_slot"] = slot
+                return "dump"
+        if now.minute % 5 == 0:
+            try:
+                self.health()
+                current = READY
+            except StorageError:
+                current = "Eingeschränkter Betrieb"
+            if r["state"] != current:
+                r["state"] = current
+                self.save()
+        return None
+
+    def perform(self, action, domain):
+        import checkpoints
+        r = self.record
+        if action == "install":
+            self.install(domain)
+        elif action == "monitor":
+            self.configure()
+        elif action in ("start", "restart"):
+            if action == "restart":
+                self.publish("off")
+                self.compose("stop", timeout=300)
+            self.ensure_images()
+            if r.get("configured"):
+                self.reopen()
+            else:
+                self.up("db", "redis")
+                self.up("cloud")
+                if self.installed():
+                    self.configure()
+                else:
+                    self.publish("setup")
+                    r.update(state=PENDING, desired=True)
+        elif action in ("stop", "remove", "purge"):
+            r["desired"] = False
+            self.save()
+            self.publish("off")
+            if action == "stop":
+                self.compose("stop", timeout=300)
+                r["state"] = "Gestoppt"
+            else:
+                check(not self.external(), "[AS-2062] ExApps oder weitere Container vorhanden.")
+                self.compose("down", timeout=600)
+                r.update(installed=False, state="Entfernt · Daten erhalten")
+                if action == "purge":
+                    self.purge()
+        elif action == "dump":
+            self.backup()
+        elif action in ("check", "update"):
+            self.update(action == "check")
+        elif action == "recover":
+            if r.get("pending"):
+                self.restore()
+            else:
+                check(r.get("interrupted") not in ("update", "recover", "purge"),
+                      "[AS-2072] Kein sicherer Rücksetzpunkt. Manuelle Prüfung erforderlich.")
+                if not r.get("installed"):
+                    self.install(r.get("domain", ""))
+                else:
+                    self.perform("start" if r.get("desired") else "stop", "")
+        r["boot"] = boot_id()
+
+    def backup(self):
+        from backups import dump
+        try:
+            return dump(self)
+        except Exception:
+            self.record["dump_error"] = "Datenbanksicherung fehlgeschlagen. Letzten Erfolg prüfen."
+            self.save()
+            raise
+
+    def reopen(self):
+        # The proxy stays closed until migrations and functional checks pass.
+        self.up("db", "redis")
+        self.up("cloud", "office", "harp")
+        result = json.loads(self.occ("status", "--output=json"))
+        check(result["installed"] and not result["needsDbUpgrade"],
+              "[AS-2073] Datenbankmigration ausstehend.")
+        if result["maintenance"]:
+            self.occ("maintenance:mode", "--off")
+        self.up("cron")
+        self.health()
+        self.publish("ready")
+        self.record.update(desired=True, state=READY)
+
+    def update(self, only_check):
+        import checkpoints
+        r = self.record
+        self.step("Freigegebene Images und App-Versionen prüfen")
+        old = self.deployment()["images"]
+        check(not self.external(), "[AS-2062] ExApps oder fremde Container. Update zurückgestellt.")
+        self.guard(5 * GIB)
+        new = resolve_images(self.spec)
+        verify_versions(old, new)
+        apps = self.occ("app:update", "--showonly", timeout=300)
+        changed = new != old or bool(re.search(r"\bnew version available\b", apps, re.I))
+        r.update(update=changed, checked=timestamp())
+        if only_check or not changed:
+            return
+        self.step("Schreibzugriffe und Cron anhalten")
+        r["state"] = "Update läuft"
+        self.publish("off")
+        self.compose("stop", "cron", timeout=180)
+        self.occ("maintenance:mode", "--on")
+        r["protected_dump"] = self.backup()["name"]
+        self.step("Konsistenten Wiederherstellungspunkt erzeugen")
+        self.compose("stop", timeout=600)
+        point = checkpoints.create(self)
+        try:
+            self.step("Container ersetzen und Migration prüfen")
+            self.guard(5 * GIB)
+            self.deploy(new)
+            self.up("db", "redis")
+            self.up("cloud")
+            if json.loads(self.occ("status", "--output=json")).get("needsDbUpgrade"):
+                self.occ("upgrade", "--no-interaction", timeout=1800)
+            self.occ("maintenance:mode", "--off")
+            if apps:
+                self.occ("app:update", "--all", timeout=1200)
+            self.reopen()
+        except Exception:
+            self.restore()
+            return
+        r.setdefault("points", []).append(point)
+        r.update(pending=None, protected_dump=None, update=False, interrupted="", operation="")
+        self.save()
+        checkpoints.prune(self)
+
+    def restore(self):
+        import checkpoints
+        self.record["state"] = "Wiederherstellung läuft"
+        self.step("Vollständigen vorherigen Paketstand wiederherstellen")
+        self.publish("off")
+        checkpoints.rollback(self)
+        self.record.setdefault("points", []).append(self.record["pending"])
+        self.record.update(pending=None, update=True)
+        self.record["settings"]["automatic"] = False
+        self.record["warning"] = "Update fehlgeschlagen. Vorherigen Stand wiederhergestellt. Automatik pausiert."
+
+    def details(self):
+        from backups import list_dumps
+        dumps = list_dumps(self)
+        now = datetime.now().astimezone()
+        config = self.record["settings"]
+        result = dict(dumps=dumps, bytes=sum(d["size"] for d in dumps), containers=[], logs=[],
+                      backup_paths=[str(self.base / name) for name in self.spec["backup"]])
+        if not self.record.get("installed") or not (self.state / "compose.json").exists():
+            return result
+        if config["scheduled"] and self.record.get("desired"):
+            for ahead in range(1, 25):
+                when = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=ahead)
+                if when.hour % config["interval"] == 0:
+                    result["next"] = when.strftime("%d.%m.%Y %H:%M")
+                    break
+        result.update(containers=self.containers(), external=self.external())
+        ids = [row["ID"] for row in result["containers"] if row["State"] == "running"]
+        if ids:
+            stats = run(*DOCKER, "stats", "--no-stream", "--no-trunc", "--format", "{{json .}}", *ids)
+            by_id = {row["ID"]: row for row in map(json.loads, stats.splitlines())}
+            for row in result["containers"]:
+                values = by_id.get(row["ID"])
+                if values:
+                    row["resources"] = values["CPUPerc"]+" CPU · "+values["MemUsage"]+" RAM"
+        # Expose only known event classes. Free-form log text can contain
+        # HTTP credentials, query strings, user names and database errors.
+        for line in self.compose("logs", "--no-color", "--tail", "20").splitlines():
+            source, _, text = line.partition("|")
+            level = re.search(r"\b(error|fatal|warning|critical|notice|info)\b", text, re.I)
+            if level and re.fullmatch(r"[a-z0-9._ -]+", source):
+                result["logs"].append(source.strip()+" · "+level[1].upper())
+        return result
+
+    def purge(self):
+        """Delete only the recorded package subvolumes and identified dump files."""
+        import checkpoints
+        from backups import list_dumps
+        self.guard()
+        self.owned()
+        check(not self.record.get("failed_tree") and not self.record.get("pending"),
+              "[AS-2074] Wiederherstellungsdaten erfordern manuelle Prüfung.")
+        check(checkpoints.verify_tree(self.state) == self.record["state_uuid"],
+              "[AS-2064] Paket-Subvolume geändert.")
+        snapshots = [checkpoints.verified(self, point) for point in self.record.get("points", [])]
+        dumps = list_dumps(self)
+        folder = self.base / "backup/database"
+        allowed = {d["name"] for d in dumps}
+        allowed |= {d["name"] + ".json" for d in dumps}
+        latest = folder / "latest.sql.zst"
+        if latest.is_symlink():
+            allowed.add(latest.name)
+        check({p.name for p in folder.iterdir()} == allowed and
+              set((self.base / "snapshots").iterdir()) == set(snapshots) and
+              {p.name for p in self.base.iterdir()} == {"owner","snapshots","backup","state"} and
+              list(folder.parent.iterdir()) == [folder], "[AS-2075] Fremde Paketdateien. Löschen gesperrt.")
+        for path in [*snapshots, self.state]:
+            run("btrfs", "subvolume", "delete", str(path))
+        for name in allowed:
+            (folder / name).unlink()
+        folder.rmdir()
+        folder.parent.rmdir()
+        (self.base / "snapshots").rmdir()
+        (self.base / "owner").unlink()
+        self.base.rmdir()
+        self.record.clear()
+        from applications import DEFAULT
+        self.record.update(state="Nicht installiert", settings=DEFAULT.copy())
+
+
+def boot_id() -> str:
+    return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+
+def verify_versions(old: dict, new: dict):
+    """Only the catalogue can advance a major. Reject skips and database jumps."""
+    for service, key in (("cloud", "NEXTCLOUD_VERSION"), ("db", "MARIADB_VERSION")):
+        if old[service] == new[service]:
+            continue
+        def version(ref):
+            env = json.loads(run(*DOCKER, "image", "inspect", ref))[0]["Config"]["Env"]
+            value = next((v.split("=", 1)[1] for v in env if v.startswith(key+"=")), "")
+            match = re.search(r"(\d+)\.(\d+)\.(\d+)", value)
+            check(match, "[AS-2076] Image-Version nicht eindeutig.")
+            return tuple(map(int, match.groups()))
+        before, after = version(old[service]), version(new[service])
+        check(after >= before and after[0] <= before[0]+1, "[AS-2077] Versionssprung gesperrt.")
+        if service == "db":
+            check(before[:2] == after[:2], "[AS-2078] MariaDB-Reihenwechsel gesperrt.")

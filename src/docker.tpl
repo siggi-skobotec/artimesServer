@@ -63,6 +63,12 @@
         % if record.get('error'):
           <p role="alert">{{record['error']}}</p>
         % end
+        % if record.get('warning'):
+          <p role="alert">{{record['warning']}}</p>
+        % end
+        % if record.get('dump_error'):
+          <p role="alert">{{record['dump_error']}}</p>
+        % end
         % if record.get('operation') and data['running']:
           <p role="status">{{record.get('step') or 'Auftrag wird vorbereitet'}} · Status aktualisieren, um den Fortschritt zu prüfen.</p>
         % end

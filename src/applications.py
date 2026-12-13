@@ -152,6 +152,7 @@ class Controller:
             if action != "install":
                 pkg.guard()
                 pkg.owned()
+                pkg.check_project()
             pkg.allowed(action)
             record.update(operation=action, error="", started=timestamp())
             self.save()

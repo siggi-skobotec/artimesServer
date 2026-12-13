@@ -119,9 +119,14 @@ class Package:
             atomic(marker, self.record["owner"].encode())
         self.owned()
         if not self.state.exists():
+            check(not self.record.get("state_uuid"), "[AS-2079] Vorhandener Anwendungsstand fehlt.")
             run("btrfs", "subvolume", "create", str(self.state))
             self.state.chmod(0o700)
-        run("btrfs", "subvolume", "show", str(self.state))
+        from checkpoints import identifier
+        current = identifier(self.state)
+        check(current == self.record.get("state_uuid", current), "[AS-2064] Paket-Subvolume geändert.")
+        self.record["state_uuid"] = current
+        self.save()
         for name in self.spec["persistent"]:
             path = self.state / name
             check(not path.is_symlink(), "[AS-2018] Verlinkter Paketpfad.")
@@ -134,6 +139,28 @@ class Package:
         check(self.record.get("pool") == self.pool["uuid"] and not marker.is_symlink()
               and marker.is_file() and marker.read_text() == self.record.get("owner"),
               "[AS-2027] Paketbesitz unklar. Keine Änderungen.")
+        if self.record.get("state_uuid"):
+            from checkpoints import identifier
+            check(identifier(self.state) == self.record["state_uuid"],
+                  "[AS-2064] Paket-Subvolume geändert.")
+
+    def check_project(self) -> None:
+        """A project name alone is not proof of ownership of existing containers."""
+        selector = "label=com.docker.compose.project=" + self.project
+        for kind in ("container", "network"):
+            ids = run(*DOCKER, kind, "ls", "-q", "--filter", selector).splitlines()
+            for value in ids:
+                field = ".Config.Labels" if kind == "container" else ".Labels"
+                raw = run(*DOCKER, kind, "inspect", "--format", "{{json "+field+"}}", value)
+                labels = json.loads(raw) or {}
+                check(labels.get("artimes.owner") == self.record["owner"],
+                      "[AS-2080] Fremdes Compose-Projekt gleichen Namens.")
+        networks = run(*DOCKER, "network", "ls", "--format", "{{.Name}}").splitlines()
+        if self.spec["network"] in networks:
+            labels = json.loads(run(*DOCKER, "network", "inspect", "--format",
+                                    "{{json .Labels}}", self.spec["network"])) or {}
+            check(labels.get("artimes.owner") == self.record["owner"],
+                  "[AS-2081] Docker-Netzwerk bereits belegt.")
 
     def compose_args(self) -> tuple:
         return (*DOCKER, "compose", "--project-name", self.project, "--env-file", "/dev/null",
@@ -148,7 +175,7 @@ class Package:
     def containers(self) -> list:
         """Only return a small field allowlist, never inspect output or environment."""
         rows = []
-        raw = self.compose("ps", "-a", "--format", "json")
+        raw = self.compose("ps", "-a", "--no-trunc", "--format", "json")
         for line in raw.splitlines():
             item = json.loads(line)
             rows.append({k: item.get(k, "") for k in ("ID", "Service", "Image", "State", "Health")})

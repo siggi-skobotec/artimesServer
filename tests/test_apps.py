@@ -166,3 +166,60 @@ class Snapshots(unittest.TestCase):
         with (patch("checkpoints.location", return_value=Path("sim")),
               patch("checkpoints.verify_tree", return_value="other"), self.assertRaises(StorageError)):
             checkpoints.verified(None, dict(uuid="sim"))
+
+class Updates(unittest.TestCase):
+    def package(self):
+        from applications import DEFAULT
+        from packages_host import catalogue
+        from nextcloud import Nextcloud
+        return Nextcloud(catalogue()["nextcloud"], {}, Path("/sim"),
+                         dict(settings=DEFAULT.copy(), installed=True, configured=True, desired=True,
+                              state="Betriebsbereit", boot="sim"), lambda: None)
+
+    def test_calendar_skips_stopped_and_late(self):
+        from datetime import datetime
+        pkg = self.package()
+        with (patch("nextcloud.boot_id", return_value="sim"), patch.object(Path, "exists", return_value=True),
+              patch.object(pkg, "containers", return_value=[dict(State="running")])):
+            self.assertEqual(pkg.due(datetime(2026,1,1,3)), "update")
+            self.assertIsNone(pkg.due(datetime(2026,1,1,3,1)))
+            self.assertEqual(pkg.due(datetime(2026,1,1,4)), "dump")
+            pkg.record["desired"] = False
+            self.assertIsNone(pkg.due(datetime(2026,1,2,3)))
+
+    def test_reject_major_skip(self):
+        from nextcloud import verify_versions
+        def image(*args):
+            version = "34.0.1" if args[-1] == "old" else "36.0.1"
+            return json.dumps([dict(Config=dict(Env=["NEXTCLOUD_VERSION="+version]))])
+        with patch("nextcloud.run", side_effect=image), self.assertRaises(StorageError):
+            verify_versions(dict(cloud="old"), dict(cloud="new"))
+
+    def test_changed_digest_rolls_back_before_reopening(self):
+        pkg = self.package()
+        for name in ("step", "guard", "publish", "compose", "occ", "deploy", "reopen"):
+            self.enterContext(patch.object(pkg, name, return_value=""))
+        self.enterContext(patch.object(pkg, "external", return_value=[]))
+        self.enterContext(patch.object(pkg, "deployment", return_value={"images": {"cloud":"old"}}))
+        self.enterContext(patch("nextcloud.verify_versions"))
+        with patch("nextcloud.resolve_images", return_value={"cloud":"old"}):
+            pkg.update(False)
+            pkg.publish.assert_not_called()
+        def checkpoint(package):
+            package.record["pending"] = {"id":"point"}
+            return package.record["pending"]
+        with (patch("nextcloud.resolve_images", return_value={"cloud":"new"}),
+              patch.object(pkg, "backup", return_value={"name":"dump"}),
+              patch("checkpoints.create", side_effect=checkpoint),
+              patch.object(pkg, "up", side_effect=StorageError("migration")),
+              patch("checkpoints.rollback") as restore):
+            pkg.update(False)
+            restore.assert_called_once_with(pkg)
+            self.assertFalse(pkg.record["settings"]["automatic"])
+            pkg.reopen.assert_not_called()
+
+    def test_interrupted_update_blocks_restart(self):
+        pkg = self.package()
+        pkg.record["interrupted"] = "update"
+        with self.assertRaises(StorageError):
+            pkg.allowed("start")
