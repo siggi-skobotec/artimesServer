@@ -162,8 +162,8 @@ Für einen Bericht genügen meist Fehlernummer, Version, Schritt, Modus und die 
 
 | Nummer | Bedeutung |
 |---|---|
-| AS-2001 | … nicht verfügbar oder Zeitlimit erreicht. |
-| AS-2002 | … fehlgeschlagen (Code …). |
+| AS-2001 | … konnte nicht gestartet werden. |
+| AS-2002 | Ursache nicht eindeutig. Containerzustand und letzten Schritt im Protokoll prüfen. |
 | AS-2003 | Bitte genau einen Speicherpool mit DOCKER einrichten. |
 | AS-2004 | Ungültiger Docker-Mountpoint. |
 | AS-2005 | Docker-Pool geändert. Automatische Migration gesperrt. |
@@ -251,3 +251,16 @@ Für einen Bericht genügen meist Fehlernummer, Version, Schritt, Modus und die 
 | AS-2087 | Kein unterbrochener Auftrag zur Wiederherstellung. |
 | AS-2088 | Caddy-Start nach erfolgreicher Vorprüfung fehlgeschlagen. Lokale Portbelegung mit `sudo ss -ltnp 'sport = :443'` und Dienstprotokoll mit `sudo journalctl -u caddy -n 40` prüfen. |
 | AS-2089 | Auch die Verwaltung ohne Nextcloud konnte nicht wieder gestartet werden. Auf dem Server `sudo systemctl status caddy` und das Dienstprotokoll prüfen. |
+| AS-2090 | Kein Speicherplatz verfügbar. Freien Platz und Inodes im Docker-Pool prüfen. |
+| AS-2091 | Ein lokaler Port ist belegt. Mit sudo ss -ltnp die Ports 19081 bis 19083 prüfen. |
+| AS-2092 | Docker-Dienst nicht erreichbar. Pool und systemctl status docker prüfen. |
+| AS-2093 | Container gestoppt oder nicht bereit. Unter „Container und Ressourcen“ den Zustand prüfen. |
+| AS-2094 | Zugriff verweigert. Berechtigungen und Zugang zum betroffenen Dienst prüfen. |
+| AS-2095 | Verbindung abgewiesen. Prüfen, ob der benötigte Dienst bereits läuft. |
+| AS-2096 | Name konnte nicht aufgelöst werden. DNS und Docker-Netzwerk prüfen. |
+| AS-2097 | Kein passendes Image gefunden. Version und Prozessorarchitektur prüfen. |
+| AS-2098 | Unbekannte Option. Installierte Docker-, Compose- und Anwendungsversion prüfen. |
+| AS-2099 | Nextcloud meldet eine unvollständige Einrichtung. Status des Assistenten prüfen. |
+| AS-2100 | … · Zeitlimit von … Sekunden erreicht. |
+| AS-2101 | … fehlgeschlagen (Code …). |
+| AS-2102 | Nextcloud-Start vor Ende des Assistenten abgebrochen. Die alte Startoption ruft `occ maintenance:update:htaccess` zu früh auf. Artimes aktualisieren und unter Docker die Einrichtung mit „Wiederherstellung prüfen“ fortsetzen. Daten behalten. |

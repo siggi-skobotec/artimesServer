@@ -21,6 +21,36 @@ from https_config import domain_name, local_names
 from inventory import HERE, disk_caption, display_key, mounts, walk
 
 
+def cpu_times() -> tuple[int, int] | None:
+    """Read aggregate ticks only. Guest time is already counted in user/nice."""
+    try:
+        with Path("/proc/stat").open() as counters:
+            fields = counters.readline().split()
+        if len(fields) < 9 or fields[0] != "cpu":
+            return None
+        ticks = list(map(int, fields[1:9]))
+        # Idle and I/O wait do not represent work executed by the CPUs.
+        return sum(ticks), ticks[3] + ticks[4]
+    except (OSError, ValueError):
+        return None
+
+
+def memory_usage() -> tuple[int, int] | None:
+    """Count reclaimable caches as available using the kernel's estimate."""
+    try:
+        values = {}
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            key, _, value = line.partition(":")
+            if key in ("MemTotal", "MemAvailable"):
+                values[key] = int(value.split()[0]) * 1024
+        total, available = values["MemTotal"], values["MemAvailable"]
+        if total > 0 and 0 <= available <= total:
+            return total - available, total
+    except (OSError, ValueError, IndexError, KeyError):
+        pass
+    return None
+
+
 def size(value: int | None) -> str:
     """Format byte counts for display while preserving unknown measurements."""
     if value is None:
@@ -216,7 +246,8 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
         # verify it, while withholding the referrer from other sites.
         response.set_header("Referrer-Policy", "same-origin")
         response.set_header("Content-Security-Policy",
-                            "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+                            "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
+                            "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 
     def current():
         """Expire sessions on timeout or when a password reset changes the stored salt."""
@@ -270,6 +301,45 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
 
     storage_page = SimpleTemplate(name="storage.tpl", lookup=[str(HERE)])
     docker_page = SimpleTemplate(name="docker.tpl", lookup=[str(HERE)])
+
+    # Sample on demand, independently of the slower SMART inventory. Share
+    # a short cache across tabs to avoid nearly simultaneous CPU readings.
+    measured = None
+    previous = None
+    usage = {}
+
+    @app.get("/usage")
+    def usage_data() -> dict:
+        nonlocal measured, previous, usage
+        entry = current()
+        if not entry or not entry["role"]:
+            raise HTTPError(403)
+        with lock:
+            now = time.monotonic()
+            if measured is not None and now - measured < 1:
+                return usage
+
+            ticks = cpu_times()
+            cpu = None
+            # Discard stale baselines after the last viewer leaves.
+            if previous and ticks and now - measured <= 6:
+                elapsed = ticks[0] - previous[0]
+                idle = ticks[1] - previous[1]
+                if elapsed > 0 and 0 <= idle <= elapsed:
+                    cpu = round(100 * (elapsed - idle) / elapsed, 1)
+            measured, previous = now, ticks
+            memory = memory_usage()
+            usage = dict(cpu=cpu, ram=None, detail="")
+            if memory:
+                used, total = memory
+                usage.update(ram=round(100 * used / total, 1),
+                             detail=f"{size(used)} von {size(total)}")
+            return usage
+
+    @app.get("/usage.js")
+    def usage_script():
+        response.content_type = "application/javascript"
+        return (HERE / "usage.js").read_text(encoding="utf-8")
 
     @app.get("/private.js")
     def private_script():

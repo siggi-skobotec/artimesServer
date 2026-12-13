@@ -8,6 +8,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>ArtimesServer · {{problem[1] if problem else ('Übersicht' if role else 'Anmeldung')}}</title>
     <link rel="stylesheet" href="/style.css">
+    % if role and report and not problem:
+      <script defer src="/usage.js"></script>
+    % end
   </head>
   <body>
 
@@ -105,6 +108,21 @@
             % end
           </section>
         </div>
+        <!-- Both roles see only host-wide totals. The charts start empty. -->
+        <div class="grid usage">
+          % for key,title in [('cpu','CPU-Auslastung'),('ram','RAM-Auslastung')]:
+            <section id="usage-{{key}}">
+              <div class="line">
+                <h2>{{title}}</h2>
+                <strong>–</strong>
+              </div>
+              <div class="usage-detail">Messung startet …</div>
+              <svg viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg>
+              <div class="line usage-axis"><span>Vor 60 s</span><span>Jetzt</span></div>
+            </section>
+          % end
+        </div>
+        <noscript>Für die Live-Auslastung bitte JavaScript aktivieren.</noscript>
         % if admin:
 
           <!-- Only the administrator receives the full inventory tree. -->

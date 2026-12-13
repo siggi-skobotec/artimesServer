@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import secrets
 
-from docker_host import check, run, GIB
+from docker_host import check, run, GIB, SERVICES
 from https_config import valid_name
 from packages_host import Package, DOCKER, resolve_images, timestamp, write
 from storage import StorageError, atomic
@@ -73,7 +73,7 @@ def compose_config(spec: dict, state: Path, images: dict, domain: str) -> dict:
                PHP_MEMORY_LIMIT="768M", PHP_UPLOAD_LIMIT="16G", APACHE_BODY_LIMIT="0",
                APACHE_DISABLE_REWRITE_IP="1", TRUSTED_PROXIES=NETWORK+"1",
                NEXTCLOUD_TRUSTED_DOMAINS=domain+" cloud", OVERWRITECLIURL="https://"+domain,
-               OVERWRITEPROTOCOL="https", NEXTCLOUD_INIT_HTACCESS="true")
+               OVERWRITEPROTOCOL="https")
     shared = [bind(state / "html", "/var/www/html"), secret("mysql"), secret("database"), secret("redis")]
     services["cloud"] = service("cloud", {"front": {"ipv4_address": NETWORK+"2", "gw_priority": 1},
                                          "backend": {}}, shared, environment=env,
@@ -132,6 +132,7 @@ class Nextcloud(Package):
         return self.compose("exec", "-T", "-u", "www-data", "cloud", "php", "occ", *args, **kw)
 
     def up(self, *names):
+        self.step("Start und Zustandsprüfung · " + ", ".join(SERVICES[name] for name in names))
         self.guard()
         self.compose("up", "-d", "--no-build", "--pull", "never", "--wait",
                      "--wait-timeout", "600", *names, timeout=660)
@@ -139,6 +140,57 @@ class Nextcloud(Package):
     def installed(self) -> bool:
         result = json.loads(self.occ("status", "--output=json"))
         return result.get("installed") is True
+
+    def prepare_cloud(self):
+        """Use identical, visible startup stages on first setup and retry."""
+        self.migrate_setup()
+        self.up("db", "redis")
+        self.up("cloud")
+        self.step("Einrichtungsstatus von Nextcloud prüfen")
+
+    def setup_diagnostic(self, started: str) -> str:
+        """Recognize the failed entrypoint even on servers with an old AS-2002.
+
+        Restrict the search to this container start. Only return a fixed
+        diagnosis, never the log lines or any credentials they could contain.
+        """
+        try:
+            log = self.compose("logs", "--no-color", "--since", started, "--tail", "40", "cloud",
+                               include_stderr=True)
+        except StorageError:
+            return ""
+        if ("Nextcloud is not installed" in log
+                and 'no commands defined in the "maintenance:update" namespace' in log):
+            return ("[AS-2102] Nextcloud wurde vor Abschluss der Einrichtung neu gestartet. "
+                    "Der Wartungsbefehl für .htaccess ist noch nicht verfügbar. "
+                    "Die Einrichtung mit „Wiederherstellung prüfen“ fortsetzen.")
+        return ""
+
+    def migrate_setup(self):
+        """Repair only the legacy startup flag in a managed, unfinished setup.
+
+        The image sees version.php on the second boot even when the browser
+        wizard has never run. The optional htaccess command then calls OCC
+        too early. The entrypoint checks presence, so 'false' would not help.
+        """
+        if self.record.get("configured"):
+            return
+        path = self.state / "compose.json"
+        check(not path.is_symlink(), "[AS-2018] Verlinkter Paketpfad.")
+        config = json.loads(path.read_bytes())
+        changed = False
+        for name in ("cloud", "cron"):
+            service = config["services"][name]
+            env = service["environment"]
+            if env.get("NEXTCLOUD_INIT_HTACCESS") != "true":
+                continue
+            check(service.get("labels", {}).get("artimes.owner") == self.record["owner"],
+                  "[AS-2080] Fremdes Compose-Projekt gleichen Namens.")
+            del env["NEXTCLOUD_INIT_HTACCESS"]
+            changed = True
+        if changed:
+            self.step("Start vor Abschluss des Nextcloud-Assistenten korrigieren")
+            write(path, config)
 
     def install(self, domain):
         self.step("Voraussetzungen und Speicher prüfen")
@@ -163,10 +215,7 @@ class Nextcloud(Package):
         else:
             self.guard()
             self.ensure_images()
-        self.step("MariaDB und Redis initialisieren")
-        self.up("db", "redis")
-        self.step("Nextcloud vorbereiten")
-        self.up("cloud")
+        self.prepare_cloud()
         self.record.update(installed=True, desired=True)
         if self.record.get("configured"):
             # Reinstalling retained files must preserve user configuration.
@@ -208,6 +257,7 @@ class Nextcloud(Package):
         ROUTE.parent.chmod(0o755)
         content = ""
         if mode != "off":
+            self.step("HTTPS für Nextcloud einrichten")
             password_hash = ""
             if mode == "setup":
                 password_hash = run("caddy", "hash-password", stdin=self.secret("setup")+"\n")
@@ -404,12 +454,12 @@ class Nextcloud(Package):
             if action == "restart":
                 self.publish("off")
                 self.compose("stop", timeout=300)
+            self.step("Gespeicherte Docker-Images prüfen")
             self.ensure_images()
             if r.get("configured"):
                 self.reopen()
             else:
-                self.up("db", "redis")
-                self.up("cloud")
+                self.prepare_cloud()
                 if self.installed():
                     self.configure()
                 else:
@@ -435,6 +485,11 @@ class Nextcloud(Package):
         elif action == "recover":
             if r.get("pending"):
                 self.restore()
+            elif (r.get("interrupted") == "recover" and r.get("installed") and r.get("desired")
+                  and not r.get("configured") and not r.get("updating")):
+                # Older releases recorded a failed wizard retry as "recover".
+                # This narrow case has no migration or checkpoint to restore.
+                self.perform("start", "")
             else:
                 check(r.get("interrupted") not in ("update", "recover", "purge"),
                       "[AS-2072] Kein sicherer Rücksetzpunkt. Manuelle Prüfung erforderlich.")
@@ -556,7 +611,15 @@ class Nextcloud(Package):
         result["deployment"] = self.deployment()
         # Use the actual runtime status, not just the presence of a container.
         for row in result["containers"]:
-            row["restarts"] = int(run(*DOCKER, "inspect", "--format", "{{.RestartCount}}", row["ID"]))
+            # Query only safe scalar fields. Full inspect output includes
+            # environment variables, mount paths and other private data.
+            fields = "{{.RestartCount}} {{.State.ExitCode}} {{.State.OOMKilled}} {{.State.StartedAt}} {{.State.FinishedAt}}"
+            restarts, code, oom, started, finished = run(*DOCKER, "inspect", "--format", fields, row["ID"]).split()
+            row["restarts"] = int(restarts)
+            if row["State"] == "exited":
+                row.update(exit_code=int(code), oom=oom == "true", finished=finished)
+                if row["Service"] == "cloud" and code == "1" and not self.record.get("configured"):
+                    result["setup_error"] = self.setup_diagnostic(started)
         result["snapshot_bytes"] = int(run("du", "-s", "-B1", str(self.base / "snapshots")).split()[0])
         ids = [row["ID"] for row in result["containers"] if row["State"] == "running"]
         if ids:

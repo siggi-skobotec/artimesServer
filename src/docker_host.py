@@ -24,14 +24,111 @@ def check(ok, text: str) -> None:
         raise StorageError(text)
 
 
-def run(*args, stdin=None, timeout=120) -> str:
+# Only fixed labels may leave the daemon. Even a single line of Docker
+# output can contain credentials, registry URLs or a full shell command.
+SERVICES = {"db": "MariaDB", "redis": "Redis", "cloud": "Nextcloud",
+            "cron": "Cron", "office": "Collabora", "harp": "HaRP"}
+
+
+def docker_operation(args: tuple) -> str:
+    """Describe our CLI calls without copying arbitrary argument values."""
+    command = args[3:] if args[1:2] == ("--host",) else args[1:]
+    if not command:
+        return "Docker aufrufen"
+    if command[0] != "compose":
+        return {
+            "pull": "Docker-Image laden", "image": "Docker-Image prüfen",
+            "info": "Docker-Speicher prüfen", "ps": "Container auflisten",
+            "network": "Docker-Netzwerk prüfen", "container": "Containerbesitz prüfen",
+            "inspect": "Container prüfen", "stats": "Ressourcenverbrauch abrufen",
+            "volume": "Docker-Volumes auflisten", "system": "Speicherverbrauch abrufen",
+            "--version": "Docker-Version abrufen",
+        }.get(command[0], "Docker aufrufen")
+
+    # Skip the project, environment and file options from Package.compose_args.
+    command = command[1:]
+    while command and command[0] in ("--project-name", "--env-file", "--file"):
+        command = command[2:]
+    if not command:
+        return "Docker Compose aufrufen"
+    if command[0] == "up":
+        names = [SERVICES[key] for key in command[1:] if key in SERVICES]
+        return "Container starten und prüfen" + (" · " + ", ".join(names) if names else "")
+    if command[0] == "exec":
+        if "occ" in command:
+            action = command[command.index("occ")+1:][:1]
+            for name in ("status", "config:system:get", "config:system:set", "config:app:set",
+                         "app:list", "app:install", "app:enable", "app:update", "background:cron",
+                         "richdocuments:activate-config", "app_api:daemon:list", "maintenance:mode", "upgrade"):
+                if action == (name,):
+                    return "Nextcloud · occ " + name
+        if "mariadb" in command:
+            return "MariaDB für Sicherung prüfen"
+        if "sh" in command:
+            return "HaRP bei Nextcloud registrieren"
+        if "php" in command:
+            return "Collabora aus Nextcloud erreichen"
+    return {
+        "version": "Compose-Version abrufen", "config": "Compose-Konfiguration prüfen",
+        "stop": "Container anhalten", "down": "Container entfernen",
+        "ps": "Containerzustand abrufen", "logs": "Containerprotokoll lesen",
+    }.get(command[0], "Docker Compose aufrufen")
+
+
+def docker_reason(output: str) -> str:
+    """Match known diagnostics on either stream. Never echo unmatched text."""
+    text = output.lower()
+    if "no space left on device" in text:
+        return "[AS-2090] Kein Speicherplatz verfügbar. Freien Platz und Inodes im Docker-Pool prüfen."
+    if "port is already allocated" in text or "address already in use" in text:
+        return "[AS-2091] Ein lokaler Port ist belegt. Mit sudo ss -ltnp die Ports 19081 bis 19083 prüfen."
+    if "cannot connect to the docker daemon" in text:
+        return "[AS-2092] Docker-Dienst nicht erreichbar. Pool und systemctl status docker prüfen."
+    if "unhealthy" in text or "is not running" in text or "exited (" in text:
+        return "[AS-2093] Container gestoppt oder nicht bereit. Unter „Container und Ressourcen“ den Zustand prüfen."
+    if "permission denied" in text or "access denied" in text:
+        return "[AS-2094] Zugriff verweigert. Berechtigungen und Zugang zum betroffenen Dienst prüfen."
+    if "connection refused" in text:
+        return "[AS-2095] Verbindung abgewiesen. Prüfen, ob der benötigte Dienst bereits läuft."
+    if "no such host" in text or "could not resolve host" in text or "getaddrinfo failed" in text:
+        return "[AS-2096] Name konnte nicht aufgelöst werden. DNS und Docker-Netzwerk prüfen."
+    if "manifest unknown" in text or "no matching manifest" in text:
+        return "[AS-2097] Kein passendes Image gefunden. Version und Prozessorarchitektur prüfen."
+    if "unknown flag" in text or "unknown option" in text:
+        return "[AS-2098] Unbekannte Option. Installierte Docker-, Compose- und Anwendungsversion prüfen."
+    if "nextcloud is not installed" in text:
+        return "[AS-2099] Nextcloud meldet eine unvollständige Einrichtung. Status des Assistenten prüfen."
+    return "[AS-2002] Ursache nicht eindeutig. Containerzustand und letzten Schritt im Protokoll prüfen."
+
+
+def run(*args, stdin=None, timeout=120, include_stderr=False) -> str:
     """Never include argv, stdin or raw tool errors in the management API."""
     try:
         result = subprocess.run(args, input=stdin, text=True, capture_output=True,
                                 errors="replace", timeout=timeout, env=host.ENV)
-    except (OSError, subprocess.TimeoutExpired):
-        raise StorageError(f"[AS-2001] {args[0]} nicht verfügbar oder Zeitlimit erreicht.") from None
-    check(not result.returncode, f"[AS-2002] {args[0]} fehlgeschlagen (Code {result.returncode}).")
+    except subprocess.TimeoutExpired:
+        operation = docker_operation(args) if args[0] == "docker" else args[0]
+        raise StorageError(f"[AS-2100] {operation} · Zeitlimit von {timeout} Sekunden erreicht.") from None
+    except OSError:
+        raise StorageError(f"[AS-2001] {args[0]} konnte nicht gestartet werden.") from None
+    if result.returncode:
+        if args[0] != "docker":
+            raise StorageError(f"[AS-2101] {args[0]} fehlgeschlagen (Code {result.returncode}).")
+        # OCC may write an exception to stdout. Only fixed service names
+        # and the numeric exit code are safe to include in a diagnosis.
+        output = (result.stderr or "") + "\n" + (result.stdout or "")
+        reason = docker_reason(output)
+        operation = docker_operation(args)
+        for key, name in SERVICES.items():
+            pattern = r"artimes-nextcloud-" + key + r"-\d+ (?:is )?(?:unhealthy|exited|not running)"
+            if re.search(pattern, output, re.I):
+                operation = operation.split(" · ")[0] + " · " + name
+                break
+        raise StorageError(f"{reason} Vorgang „{operation}“ (Docker-Code {result.returncode}).")
+    # Only the private log classifier needs both streams on a successful
+    # command. Keep diagnostics out of structured results such as JSON.
+    if include_stderr:
+        return result.stdout + "\n" + result.stderr
     return result.stdout.strip()
 
 

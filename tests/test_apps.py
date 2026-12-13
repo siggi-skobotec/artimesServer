@@ -81,6 +81,13 @@ class Access(unittest.TestCase):
         data["root"] = "/sim"
         data["used"] = 0
         self.assertIn("Installation bestätigen", page.render(data=data, csrf="token", message="", confidential="", size=str))
+        item["record"].update(error="AS-2093", step="Nextcloud starten", retained=True)
+        item["containers"] = [dict(Service="cloud", State="exited", Health="", Image="test",
+                                   exit_code=137, oom=True, finished="2026-12-13T04:05:06Z")]
+        html = page.render(data=data, csrf="token", message="", confidential="", size=str)
+        self.assertIn("Letzter Schritt · Nextcloud starten", html)
+        self.assertIn("Container-Exit-Code 137", html)
+        self.assertIn("Arbeitsspeichermangel", html)
 
 class Compose(unittest.TestCase):
     def test_isolation_and_wizard(self):
@@ -310,11 +317,72 @@ class FailurePaths(unittest.TestCase):
               patch("packages_host.run", side_effect=StorageError("offline")), self.assertRaises(StorageError)):
             resolve_images(catalogue()["nextcloud"])
 
+    def test_compose_failure_reports_service_and_safe_reason(self):
+        import subprocess
+        from nextcloud import Nextcloud
+        from packages_host import catalogue
+        pkg = Nextcloud(catalogue()["nextcloud"], {}, Path("/sim"), {}, lambda: None)
+        failure = subprocess.CompletedProcess([], 1, "", "container artimes-nextcloud-cloud-1 exited (1) secret")
+        with patch("docker_host.subprocess.run", return_value=failure):
+            with self.assertRaisesRegex(StorageError, "AS-2093") as error:
+                pkg.compose("up", "--wait", "cloud")
+            self.assertIn("Nextcloud", str(error.exception))
+            self.assertNotIn("secret", str(error.exception))
+            failure.stderr = "secret"
+            failure.stdout = "SQLSTATE: Access denied for user secret"
+            with self.assertRaisesRegex(StorageError, "AS-2094") as error:
+                pkg.occ("status", "--output=json")
+            self.assertIn("occ status", str(error.exception))
+            self.assertNotIn("secret", str(error.exception))
+
+    def test_retry_legacy_wizard_preserves_images_and_secrets(self):
+        from nextcloud import Nextcloud, compose_config
+        from packages_host import catalogue, write
+        spec = catalogue()["nextcloud"]
+        record = dict(owner="fixture", installed=True, desired=True, interrupted="recover")
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+            pkg = Nextcloud(spec, {}, Path(tmp), record, lambda: None)
+            pkg.state.mkdir(parents=True)
+            images = dict(spec["images"], cron=spec["images"]["cloud"])
+            config = compose_config(spec, pkg.state, images, "cloud.example.org")
+            for name in ("cloud", "cron"):
+                service = config["services"][name]
+                self.assertNotIn("NEXTCLOUD_INIT_HTACCESS", service["environment"])
+                service["labels"] = {"artimes.owner": "fixture"}
+            expected = json.loads(json.dumps(config))
+            for name in ("cloud", "cron"):
+                config["services"][name]["environment"]["NEXTCLOUD_INIT_HTACCESS"] = "true"
+            path = pkg.state / "compose.json"
+            write(path, config)
+            with (patch.object(pkg, "ensure_images"), patch.object(pkg, "up"),
+                  patch.object(pkg, "installed", return_value=False), patch("nextcloud.boot_id"),
+                  patch.object(pkg, "publish") as publish):
+                pkg.perform("recover", "")
+                publish.assert_called_once_with("setup")
+            self.assertEqual(json.loads(path.read_bytes()), expected)
+            with patch("nextcloud.write") as save:
+                pkg.migrate_setup()
+                save.assert_not_called()
+
+    def test_setup_error_requires_both_signatures_from_current_boot(self):
+        from nextcloud import Nextcloud
+        from packages_host import catalogue
+        pkg = Nextcloud(catalogue()["nextcloud"], {}, Path("/sim"), {}, lambda: None)
+        expected = 'There are no commands defined in the "maintenance:update" namespace.'
+        with patch.object(pkg, "compose", return_value=expected) as logs:
+            self.assertEqual(pkg.setup_diagnostic("start"), "")
+            logs.return_value = "Nextcloud is not installed\nprivate-data\n" + expected
+            message = pkg.setup_diagnostic("start")
+            self.assertIn("AS-2102", message)
+            self.assertNotIn("private-data", message)
+            logs.assert_called_with("logs", "--no-color", "--since", "start", "--tail", "40", "cloud",
+                                    include_stderr=True)
+
     def test_setup_only_after_database_and_redis(self):
         from nextcloud import Nextcloud
         from packages_host import catalogue
         pkg = Nextcloud(catalogue()["nextcloud"], {}, Path("/sim"), {}, lambda: None)
-        for method in ("prepare", "check_project", "credentials", "deploy", "step"):
+        for method in ("prepare", "check_project", "credentials", "deploy", "step", "migrate_setup"):
             self.enterContext(patch.object(pkg, method))
         with (patch("nextcloud.resolve_images", return_value={}), patch.object(Path, "exists", return_value=False),
               patch.object(pkg, "up", side_effect=StorageError("db unavailable")),

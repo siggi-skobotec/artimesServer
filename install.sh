@@ -32,7 +32,7 @@ files=(
     src/checkpoints.py
     src/docker_host.py
     src/storage.py src/linux_storage.py src/storage.tpl src/pools.tpl
-    src/https_config.py src/web.py src/dashboard.tpl src/style.css
+    src/https_config.py src/web.py src/dashboard.tpl src/style.css src/usage.js
     systemd/artimes-rctrl.service systemd/artimes-web.service
     systemd/artimes-caddy.conf
 )

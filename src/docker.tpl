@@ -62,7 +62,12 @@
         </div>
         <p>{{spec['description']}}</p>
         % if record.get('error'):
-          <p role="alert">{{record['error']}}</p>
+          <p role="alert">
+            % if record.get('step'):
+              <strong>Letzter Schritt · {{record['step']}}</strong><br>
+            % end
+            {{item.get('setup_error') or record['error']}}
+          </p>
         % end
         % if record.get('warning'):
           <p role="alert">{{record['warning']}}</p>
@@ -150,6 +155,13 @@
           <p>Wiederherstellungspunkte · {{size(item.get('snapshot_bytes'))}} vor Berücksichtigung geteilter Blöcke</p>
           % for c in item.get('containers',[]):
             <p><b>{{c['Service']}}</b> · {{c['State']}} · {{c['Health'] or 'Kein Healthcheck'}} · {{c.get('restarts',0)}} Neustarts<br>{{c['Image']}} · {{c.get('resources','')}}</p>
+            % if 'exit_code' in c:
+              <p>Beendet am {{c['finished']}} · Container-Exit-Code {{c['exit_code']}}
+                % if c['oom']:
+                  <strong> · Wegen Arbeitsspeichermangel beendet</strong>
+                % end
+              </p>
+            % end
             % if c['State'] == 'restarting' or c.get('restarts', 0) >= 3:
               <p role="alert">Mehrfache Neustarts. Container und Protokoll prüfen.</p>
             % end

@@ -104,6 +104,53 @@ section {
     margin: 8px 0;
 }
 
+/* Matching chart scales allow a direct comparison. The percentage is
+   also printed in full so that color is never the only indicator. */
+.grid.usage {
+    grid-template-columns: repeat(auto-fit,minmax(min(320px,100%),1fr));
+}
+
+.usage .line {
+    justify-content: space-between;
+}
+
+.usage h2 {
+    font-size: 18px;
+}
+
+.usage .line strong {
+    margin-right: 0;
+    color: var(--chart);
+    font-size: 25px;
+    font-variant-numeric: tabular-nums;
+}
+
+#usage-cpu {
+    --chart: var(--used);
+}
+
+#usage-ram {
+    --chart: #6654b1;
+}
+
+.usage svg {
+    display: block;
+    width: 100%;
+    height: 64px;
+    margin: 12px 0 4px;
+    background: repeating-linear-gradient(to top,#dce5ef 0 1px,transparent 1px 25%);
+    fill: var(--chart);
+}
+
+.usage-detail,.usage-axis {
+    color: #506677;
+    font-size: 14px;
+}
+
+.usage-axis {
+    font-size: 12px;
+}
+
 label,dt {
     display: block;
     font-size: 14px;

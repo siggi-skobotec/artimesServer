@@ -176,7 +176,7 @@ class Controller:
                 if not action:
                     return
             pkg.allowed(action)
-            record.update(operation=action, error="", started=timestamp())
+            record.update(operation=action, step="", error="", started=timestamp())
             self.save()
             pkg.perform(action, domain)
             record.update(operation="", interrupted="", step="", error="")
@@ -188,8 +188,14 @@ class Controller:
             if action in ("dump", "check") or (action == "update" and not record.get("updating")):
                 record["state"] = previous
             elif record.get("operation"):
-                record.update(state="Fehler", interrupted=action)
+                # Retrying an initial setup must not turn a normal startup
+                # failure into an interrupted database rollback.
+                interrupted = action
+                if action == "recover" and not record.get("pending"):
+                    interrupted = record.get("interrupted") or action
+                record.update(state="Fehler", interrupted=interrupted)
             if record.get("error") != message or record.get("operation"):
+                record["events"] = (record.get("events", []) + [[timestamp(), message]])[-50:]
                 record.update(operation="", error=message)
                 self.save()
         finally:
