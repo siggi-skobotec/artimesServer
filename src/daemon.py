@@ -15,6 +15,7 @@ from threading import Lock
 import time
 
 import auth
+from applications import Controller
 from inventory import snapshot
 import linux_storage
 from storage import Manager, StorageError, require
@@ -30,6 +31,7 @@ class StorageAPI:
 
     def __init__(self, manager):
         self.manager = manager
+        self.apps = None
         self.attempts = deque()
         self.lock = Lock()
 
@@ -53,6 +55,12 @@ class StorageAPI:
         owner = "root" if uid == 0 else "web"
         manager = self.manager
         require(manager is not None, "Speicherjournal nicht lesbar. Keine Speicherfreigabe.", 1306)
+        if operation == "storage.apps":
+            # Keep damaged package metadata isolated from storage recovery.
+            with self.lock:
+                if self.apps is None:
+                    self.apps = Controller(manager)
+            return self.apps.dispatch(uid, request, self.authenticate)
         if operation == "storage.status":
             result = manager.status()
             try:

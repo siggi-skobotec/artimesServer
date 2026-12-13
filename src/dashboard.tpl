@@ -73,6 +73,7 @@
           <div class="line">
             % if admin:
               <a href="/storage">Speicher verwalten</a>
+              <a href="/docker">Docker</a>
             % end
             <a href="/">Aktualisieren ↻</a>
           </div>

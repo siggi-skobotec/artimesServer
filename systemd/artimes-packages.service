@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG)
+# SPDX-License-Identifier: GPL-3.0-or-later
+# See NOTICE for attribution and LICENSE for the license terms.
+
+# Only enqueue work. The existing daemon owns the operation and its lock.
+[Unit]
+Description=Check package jobs
+After=artimes-rctrl.service
+Requires=artimes-rctrl.service
+ConditionPathExists=!/var/lib/artimes-storage/maintenance
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/artimesctl docker tick
+RestrictAddressFamilies=AF_UNIX

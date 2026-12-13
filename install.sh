@@ -24,7 +24,9 @@ files=(
     LICENSE NOTICE docs/THIRD_PARTY_NOTICES.md
     install.sh src/requirements.txt src/deploy.py src/artimesctl
     src/cli.py src/auth.py src/inventory.py src/daemon.py
-    src/packages_host.py packages/nextcloud/nextcloud.json
+    src/packages_host.py packages/nextcloud/nextcloud.json src/applications.py
+    systemd/artimes-packages.timer systemd/artimes-packages.service
+    src/docker.tpl src/private.js
     src/docker_host.py
     src/storage.py src/linux_storage.py src/storage.tpl src/pools.tpl
     src/https_config.py src/web.py src/dashboard.tpl src/style.css
@@ -786,6 +788,8 @@ activate_release() {
     else
         systemctl start "${services[@]}" caddy.service
     fi
+    # The first tick runs after the installer releases the shared writer lock.
+    systemctl enable --now artimes-packages.timer
 }
 
 

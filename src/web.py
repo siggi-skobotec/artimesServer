@@ -216,7 +216,7 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
         # verify it, while withholding the referrer from other sites.
         response.set_header("Referrer-Policy", "same-origin")
         response.set_header("Content-Security-Policy",
-                            "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+                            "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 
     def current():
         """Expire sessions on timeout or when a password reset changes the stored salt."""
@@ -269,6 +269,47 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
                            filesystem_usage=filesystem_usage, disk_caption=disk_caption, flags=FLAGS)
 
     storage_page = SimpleTemplate(name="storage.tpl", lookup=[str(HERE)])
+    docker_page = SimpleTemplate(name="docker.tpl", lookup=[str(HERE)])
+
+    @app.get("/private.js")
+    def private_script():
+        response.content_type = "application/javascript"
+        return (HERE / "private.js").read_text(encoding="utf-8")
+
+    @app.route("/docker", method=["GET", "POST"])
+    def docker_view():
+        """Only authenticated administrators can reach the package protocol."""
+        submitted = request.method == "POST"
+        entry = csrf() if submitted else current()
+        if not entry or entry["role"] != "admin":
+            raise HTTPError(403)
+        message = ""
+        confidential = ""
+        data = None
+        try:
+            if submitted:
+                fields = {k: request.forms.getunicode(k, "") for k in (
+                    "package", "action", "password", "confirm", "domain", "hour", "interval",
+                    "threads", "level", "keep")}
+                for key in ("automatic", "scheduled"):
+                    fields[key] = request.forms.get(key) == "yes"
+                result = storage_call("apps", **fields)
+                if fields["action"] in ("report", "reveal"):
+                    import json
+                    confidential = json.dumps(result, indent=2, ensure_ascii=False)
+                    if fields["action"] == "report":
+                        response.content_type = "application/json"
+                        response.set_header("Content-Disposition", 'attachment; filename="Artimes-vertraulich.json"')
+                        return confidential
+                else:
+                    redirect("/docker", 303)
+            data = storage_call("apps", action="status")
+        except StorageError as error:
+            message = str(error)
+        except (OSError, ValueError):
+            message = "[AS-2038] Paketdienst nicht erreichbar. Status erneut prüfen."
+        return docker_page.render(data=data, csrf=entry["csrf"], message=message,
+                                  confidential=confidential, size=size)
 
     @app.route("/storage", method=["GET", "POST"])
     def storage_view():

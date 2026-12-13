@@ -123,11 +123,21 @@ def storage_command(arguments: list[str]) -> int:
 def main() -> int:
     """Keep initial setup repeatable and require an explicit reset for any change."""
     parser = argparse.ArgumentParser(prog="artimesctl")
-    parser.add_argument("command", choices=["status", "init", "password", "storage"])
+    parser.add_argument("command", choices=["status", "init", "password", "storage", "docker"])
     parser.add_argument("arguments", nargs="*")
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("Root-Rechte erforderlich")
+
+    if args.command == "docker":
+        if args.arguments not in (["status"], ["tick"]):
+            parser.error("artimesctl docker status | tick")
+        try:
+            result = storage_call("apps", action=args.arguments[0], package="nextcloud")
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+        except StorageError as error:
+            parser.error(str(error))
+        return 0
 
     if args.command == "storage":
         try:

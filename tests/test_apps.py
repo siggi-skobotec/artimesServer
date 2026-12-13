@@ -51,3 +51,33 @@ class Catalogue(unittest.TestCase):
         with patch.object(packages, "architecture", return_value="arm64"), patch.object(packages, "run", side_effect=engine):
             with self.assertRaises(StorageError):
                 packages.resolve_images(spec)
+
+class Access(unittest.TestCase):
+    def test_schedule_and_auth(self):
+        import applications as apps
+        self.assertEqual(apps.settings(apps.DEFAULT), apps.DEFAULT)
+        with self.assertRaises(StorageError):
+            apps.settings(dict(apps.DEFAULT, hour=24))
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+            controller = apps.Controller(SimpleNamespace(directory=Path(tmp)))
+            def deny(password):
+                raise StorageError("denied")
+            for action in ("report", "reveal", "purge", "tick", "install", "bogus"):
+                with self.assertRaises(StorageError):
+                    controller.dispatch(50, dict(action=action, package="nextcloud"), deny)
+
+    def test_template(self):
+        from bottle import SimpleTemplate
+        from packages_host import catalogue
+        from applications import DEFAULT
+        item = dict(spec=catalogue()["nextcloud"], record={}, config=DEFAULT)
+        data = dict(active=False, installed=True, packages=[item], ram=0, error="Kein Pool",
+                    version="", compose="", running=False)
+        page = SimpleTemplate(name="docker.tpl", lookup=[str(ROOT / "src")])
+        html = page.render(data=data, csrf="token", message="", confidential="", size=str)
+        self.assertIn("Kein Pool", html)
+        self.assertNotIn("Installation bestätigen", html)
+        data["root"] = "/sim"
+        data["used"] = 0
+        self.assertIn("Installation bestätigen", page.render(data=data, csrf="token", message="", confidential="", size=str))
