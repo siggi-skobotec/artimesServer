@@ -24,6 +24,7 @@ files=(
     LICENSE NOTICE docs/THIRD_PARTY_NOTICES.md
     install.sh src/requirements.txt src/deploy.py src/artimesctl
     src/cli.py src/auth.py src/inventory.py src/daemon.py
+    src/docker_host.py
     src/storage.py src/linux_storage.py src/storage.tpl src/pools.tpl
     src/https_config.py src/web.py src/dashboard.tpl src/style.css
     systemd/artimes-rctrl.service systemd/artimes-web.service
@@ -497,10 +498,117 @@ select_release() {
 }
 
 
+# Do not convert an existing runtime into an appliance. A failed first
+# installation can resume only after the ownership check was recorded.
+check_docker() {
+    local package path unit
+    for package in docker.io docker-compose docker-compose-v2 podman-docker containerd runc; do
+        if installed "$package"; then
+            fail "Paketkonflikt mit $package. Bestehende Installation bleibt unverändert."
+        fi
+    done
+
+    if [[ -f $base/.docker-owned ]]; then
+        check_owner "$base/.docker-owned"
+        return
+    fi
+    for package in docker-ce docker-ce-cli containerd.io docker-compose-plugin; do
+        if installed "$package"; then
+            fail "Bestehende Docker-Installation erkannt: $package"
+        fi
+    done
+    for path in /var/lib/docker /var/lib/containerd /etc/docker /etc/containerd \
+                /etc/apt/sources.list.d/*docker* /etc/apt/keyrings/artimes-docker.asc \
+                /run/docker.sock /run/containerd/containerd.sock "$etc/docker-pool.json"; do
+        reject_link "$path"
+        [[ ! -e $path ]] || fail "Fremder Docker-Bestand: $path"
+    done
+    for unit in docker.service docker.socket containerd.service; do
+        if systemctl cat "$unit" >/dev/null 2>&1; then
+            fail "Bestehende Unit: $unit"
+        fi
+    done
+}
+
+
+prepare_docker() {
+    local unit section folder guard package arch key source fingerprint
+    local packages=(docker-ce docker-ce-cli containerd.io docker-compose-plugin)
+    local missing_docker=()
+    arch=$(dpkg --print-architecture)
+    [[ $arch == amd64 || $arch == arm64 ]] || fail "Docker-Architektur nicht unterstützt"
+
+    # Install persistent deny-by-default conditions BEFORE apt unpacks
+    # either runtime. They cover socket activation and future package updates.
+    touch "$base/.docker-owned"
+    for unit in docker.service docker.socket containerd.service; do
+        folder="$units/$unit.d"
+        reject_link "$folder"
+        install -d -m 755 "$folder"
+        guard="$folder/10-artimes-runtime.conf"
+        reject_link "$guard"
+        section=Service
+        if [[ $unit == docker.socket ]]; then
+            section=Socket
+        fi
+        local text="[Unit]
+ConditionPathExists=/etc/artimes/docker-pool.json
+ConditionPathExists=!/var/lib/artimes-storage/maintenance
+[$section]
+ExecStartPre=/opt/artimes/current/.venv/bin/python -EsB /opt/artimes/current/docker_host.py"
+        if [[ -e $guard ]]; then
+            [[ $(cat "$guard") == "$text" ]] || fail "Geänderte Startsperre: $guard"
+        else
+            printf '%s\n' "$text" > "$guard"
+            chmod 644 "$guard"
+        fi
+    done
+    systemctl daemon-reload
+
+    for package in "${packages[@]}"; do
+        if ! installed "$package"; then
+            missing_docker+=("$package")
+        fi
+    done
+    if ((${#missing_docker[@]} > 0)); then
+        install -d -m 755 /etc/apt/keyrings
+        key=/etc/apt/keyrings/artimes-docker.asc
+        source=/etc/apt/sources.list.d/artimes-docker.sources
+        reject_link "$key"
+        reject_link "$source"
+        if [[ ! -s $key ]]; then
+            curl -fsS --proto '=https' https://download.docker.com/linux/ubuntu/gpg -o "$key.tmp"
+            mv -T "$key.tmp" "$key"
+        fi
+        fingerprint=$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr" && !seen++ {print $10}')
+        [[ $fingerprint == 9DC858229FC7DD38854AE2D88D81803C0EBFCD88 ]] || fail "Docker-Signaturschlüssel prüfen"
+        chmod 644 "$key"
+        local repository="Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: resolute
+Components: stable
+Architectures: $arch
+Signed-By: $key"
+        if [[ -e $source ]]; then
+            [[ $(cat "$source") == "$repository" ]] || fail "Docker-Paketquelle geändert"
+        else
+            printf '%s\n' "$repository" > "$source"
+            chmod 644 "$source"
+        fi
+        apt-get update
+        apt-get install -y --no-install-recommends "${missing_docker[@]}"
+    fi
+    touch "$etc/containerd-exclusive"
+    if [[ ! -e $etc/docker-pool.json ]]; then
+        systemctl disable docker.service docker.socket containerd.service
+    fi
+}
+
+
 check_packages() {
     local pkg
     for pkg in python3 python3-venv git ca-certificates util-linux smartmontools caddy openssl \
-               btrfs-progs fdisk e2fsprogs udev mount; do
+               btrfs-progs fdisk e2fsprogs udev mount curl gnupg zstd; do
         if ! installed "$pkg"; then
             missing+=("$pkg")
         fi
@@ -529,6 +637,7 @@ preflight() {
     check_port
     select_release
     check_packages
+    check_docker
 
     # A new machine may still lack Python. The path checks above already
     # ruled out pre-existing service files in that case.
@@ -781,6 +890,9 @@ prepare_host
 
 step="Dienstkonto und Einstellungen vorbereiten"
 prepare_account
+
+step="Docker mit Speicherprüfung bereitstellen"
+prepare_docker
 
 heading "[3/6] ArtimesServer und Python-Pakete einrichten"
 step="Programmdateien bereitstellen"
