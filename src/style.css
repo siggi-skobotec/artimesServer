@@ -267,9 +267,11 @@ td,th {
 
 /* Use the same color tokens for the legend, SVG fills and native meters. */
 :root {
-    --used: #087971;
-    --free: #b6e5dc;
+    --used: #2265ad;
+    --free: #bfddfa;
     --other: #949fb4;
+    /* Selection and health colors are independent of storage usage. */
+    --selection: #087971;
 }
 
 .legend {
@@ -330,7 +332,7 @@ td,th {
 .partition-label .usage {
     margin-left: auto;
     font-weight: 600;
-    color: #095e57;
+    color: var(--used);
 }
 
 /* Keep the pool name, redundancy and health readable on narrow displays.
@@ -354,7 +356,7 @@ td,th {
 }
 
 .pool-values span {
-    color: #095e57;
+    color: var(--used);
     font-weight: 700;
 }
 
@@ -387,8 +389,8 @@ td,th {
 }
 
 .pool .purposes input[type=checkbox]:checked {
-    background: var(--used);
-    border-color: var(--used);
+    background: var(--selection);
+    border-color: var(--selection);
 }
 
 .purposes input:checked::after {
@@ -473,7 +475,7 @@ td,th {
 .storage input[type=checkbox] {
     width: auto;
     margin: 6px;
-    accent-color: var(--used);
+    accent-color: var(--selection);
 }
 
 .storage .device {
