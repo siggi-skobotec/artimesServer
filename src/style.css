@@ -333,6 +333,54 @@ td,th {
     color: #095e57;
 }
 
+/* Keep the editor distinct from the final destructive confirmation. */
+.storage select {
+    display: block;
+    width: 100%;
+    padding: 10px;
+    margin: 7px 0 18px;
+    border: 1px solid #afbfca;
+    border-radius: 8px;
+    background: white;
+    font: inherit;
+}
+
+.storage .grid {
+    margin-top: 20px;
+}
+
+.storage input[type=checkbox] {
+    width: auto;
+    margin: 6px;
+    accent-color: var(--used);
+}
+
+.storage .device {
+    border-top: 1px solid #dae2e7;
+    padding: 12px 0;
+}
+
+.confirm [role=alert] {
+    white-space: pre-line;
+}
+
+.confirm [role=alert]::first-line {
+    font-weight: 750;
+}
+
+.confirm input[type=password] {
+    max-width: 32rem;
+    display: block;
+}
+
+.confirm label + label {
+    margin-top: 20px;
+}
+
+.confirm .danger {
+    background: #982633;
+}
+
 .parts {
     display: block;
     width: 100%;

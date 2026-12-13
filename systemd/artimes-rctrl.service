@@ -4,7 +4,7 @@
 
 # Read inventory after the local filesystems have become available.
 [Unit]
-Description=ArtimesServer read-only inventory
+Description=ArtimesServer inventory and storage management
 After=local-fs.target
 
 # Hardware probes need root. The web group can reach the status socket.
@@ -14,13 +14,16 @@ User=root
 Group=artimes-web
 RuntimeDirectory=artimes
 RuntimeDirectoryMode=0750
+# Durable operation journal. The web group can reach the socket only.
+StateDirectory=artimes-storage
+StateDirectoryMode=0700
 ExecStart=/opt/artimes/current/.venv/bin/python -EsB /opt/artimes/current/daemon.py
 Restart=on-failure
 
 # Restrict the daemon to local IPC and kernel queries.
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX AF_NETLINK
-UMask=0007
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

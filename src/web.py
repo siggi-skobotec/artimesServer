@@ -15,7 +15,8 @@ from bottle import Bottle, HTTPError, SimpleTemplate, redirect, request, respons
 from waitress import serve
 
 import auth
-from daemon import status
+from daemon import status, storage_call
+from storage import FLAGS, PROFILES, StorageError, require
 from https_config import domain_name, local_names
 from inventory import HERE, display_key, mounts, walk
 
@@ -171,7 +172,8 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
                 raise HTTPError(403)
             if request.content_type.split(";")[0] != "application/x-www-form-urlencoded":
                 raise HTTPError(415)
-            if not 0 < request.content_length <= 4096:
+            limit = 65536 if request.path == "/storage" else 4096
+            if not 0 < request.content_length <= limit:
                 raise HTTPError(413)
 
     @app.hook("after_request")
@@ -235,6 +237,70 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
         return page.render(role=entry["role"], csrf=entry["csrf"], report=data, problem=None,
                            message=message, size=size, label=label, walk=walk, mounts=mounts,
                            filesystem_usage=filesystem_usage)
+
+    storage_page = SimpleTemplate(source=(HERE / "storage.tpl").read_text(encoding="utf-8"))
+
+    @app.route("/storage", method=["GET", "POST"])
+    def storage_view():
+        """Drafts are session-local. The final form contains no editable plan."""
+        submitted = request.method == "POST"
+        entry = csrf() if submitted else current()
+        if not entry or entry["role"] != "admin":
+            raise HTTPError(403)
+
+        message = ""
+        preview = None
+        data = None
+        draft = entry.get("draft", [{}])
+        try:
+            if submitted:
+                action = request.forms.getunicode("action", "")
+                # Any edit, cancellation or confirmation consumes the local
+                # preview. A stale browser tab cannot submit a newer draft.
+                token = entry.pop("plan", None)
+                if action == "apply":
+                    require(token and token == request.forms.get("token"), "Plan erneut prüfen.")
+                    require(request.forms.get("loss") == "yes", "Bestätigung fehlt.")
+                    storage_call("apply", confirmed=True, token=token,
+                                 password=request.forms.getunicode("password", ""))
+                    entry.pop("draft", None)
+                    redirect("/storage", 303)
+                elif action != "back":
+                    count = int(request.forms.get("count", "0"))
+                    require(1 <= count <= 64, "Ungültige Anzahl Verbünde.")
+                    draft = []
+                    for index in range(count):
+                        if action == f"remove-{index}":
+                            continue
+                        row = dict(name=request.forms.getunicode(f"name-{index}", ""),
+                                   flags=request.forms.getall(f"flags-{index}"),
+                                   devices=request.forms.getall(f"devices-{index}"))
+                        mode = request.forms.get(f"mode-{index}")
+                        if mode:
+                            row["mode"] = mode
+                        draft.append(row)
+                    if action == "add" and len(draft) < 64:
+                        draft.append({})
+                    entry["draft"] = draft or [{}]
+                    draft = entry["draft"]
+                    if action == "preview":
+                        preview = storage_call("plan", pools=draft)
+                        if preview["pools"]:
+                            entry["plan"] = preview["token"]
+                        else:
+                            message = "Keine Änderungen erforderlich."
+                            preview = None
+        except StorageError as error:
+            message = str(error)
+        except (OSError, ValueError):
+            message = "Auftragsstatus prüfen. Keine automatische Wiederholung."
+
+        try:
+            data = storage_call("status")
+        except (StorageError, OSError, ValueError) as error:
+            message = f"Speicherstatus nicht verfügbar. {error}"
+        return storage_page.render(csrf=entry["csrf"], data=data, draft=draft, preview=preview,
+                                   message=message, size=size, flags=FLAGS, modes=PROFILES)
 
     @app.get("/style.css")
     def stylesheet():
@@ -349,5 +415,5 @@ if __name__ == "__main__":
         names.append(domain)
     serve(create_app(port, names=names), unix_socket="/run/artimes-web/http.sock",
           unix_socket_perms="660", url_scheme="https", threads=4,
-          max_request_body_size=4096, max_request_header_size=8192,
+          max_request_body_size=65536, max_request_header_size=8192,
           expose_tracebacks=False)

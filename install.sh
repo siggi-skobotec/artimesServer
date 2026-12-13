@@ -24,6 +24,7 @@ files=(
     LICENSE NOTICE docs/THIRD_PARTY_NOTICES.md
     install.sh src/requirements.txt src/deploy.py src/artimesctl
     src/cli.py src/auth.py src/inventory.py src/daemon.py
+    src/storage.py src/linux_storage.py src/storage.tpl
     src/https_config.py src/web.py src/dashboard.tpl src/style.css
     systemd/artimes-rctrl.service systemd/artimes-web.service
     systemd/artimes-caddy.conf
@@ -346,6 +347,16 @@ check_service_paths() {
             fail "Eigentümer und Rechte des Anzeigeverzeichnisses prüfen: $state"
     fi
 
+    # Never switch the executable underneath a running or interrupted job.
+    local journal=/var/lib/artimes-storage
+    reject_link "$journal"
+    if [[ -e $journal ]]; then
+        [[ -d $base ]] || fail "Fremdbestand: $journal"
+        safe_dir "$journal"
+        [[ $(stat -c %a "$journal") == 700 ]] || fail "Journalrechte prüfen: $journal"
+        [[ ! -e $journal/maintenance ]] || fail "Speicherwartung aktiv. artimesctl storage status prüfen."
+    fi
+
     for name in "${services[@]}"; do
         reject_link "$units/$name.d"
         [[ ! -e $units/$name.d ]] || fail "Lokale Unit-Ergänzungen prüfen: $name"
@@ -477,7 +488,8 @@ select_release() {
 
 check_packages() {
     local pkg
-    for pkg in python3 python3-venv git ca-certificates util-linux smartmontools caddy openssl; do
+    for pkg in python3 python3-venv git ca-certificates util-linux smartmontools caddy openssl \
+               btrfs-progs fdisk e2fsprogs udev mount; do
         if ! installed "$pkg"; then
             missing+=("$pkg")
         fi

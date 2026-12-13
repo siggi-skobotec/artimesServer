@@ -1,6 +1,6 @@
 # ArtimesServer v0.1 – Entwicklungsplan
 
-Phase 1a–1e freigegeben. Spätere Schritte benötigen gesonderte Freigaben. Jede Zeile ist getrennt prüfbar. Umgebung, Version, Testdaten, Soll- und Ist-Ergebnis sowie Restfehler protokollieren. Kein Test mit Kundendaten.
+Phase 1a–1e und die Speicherverwaltung in Phase 2 sind beauftragt. Spätere Schritte benötigen gesonderte Freigaben. Jede Zeile ist getrennt prüfbar. Umgebung, Version, Testdaten, Soll- und Ist-Ergebnis sowie Restfehler protokollieren. Kein Test mit Kundendaten.
 
 ## Phase 1 · Lesender Prototyp auf Ubuntu Server 26.04.x
 
@@ -17,6 +17,10 @@ Ziel ist die lokale Installation mit anschließender Browseransicht. Ausschließ
 | 1e | Zusammenführung und automatisierte Abnahme | install.sh richtet beide Python-Dienste und Caddy in frischer VM ein und nennt Adresse erst nach Funktionstest. CLI und Web liefern denselben Status. Web-Neustart unterbricht Daemon nicht. Daemon-Ausfall ergibt Diagnose. Boot ohne Produktivplatten erfolgreich. Ungültige Sitzung, CSRF, Portkonflikt, fehlende Quelle und erneute Ausführung getestet. |
 
 Die lesenden Teile der Schritte 5–8 sind bereits Bestandteil von Phase 1. Dort folgen erweiterte Plattform- und Ausfalltests. Vor aktiver Speicherverwaltung in isolierter VM DUP mit single bei Anlage, Hinzufügen, Entfernen, 1→n→1, ENOSPC, Unterbrechung und Fehlern prüfen. Arbeitsreserven aus Messungen ableiten.
+
+## Phase 2 · Neue Btrfs-Verbünde
+
+Der [Abschlussbericht](phase2.md) beschreibt den implementierten Umfang aus den Schritten 6, 10 und 12, die Simulationen und die ausstehende VM-Abnahme. Maßgeblich sind eine GPT mit einer Datenpartition je Laufwerk, native Btrfs-Profile und Subvolumes pro Zweck. Die Übernahme vorhandener Verbünde, Migration und Erweiterung bleiben späteren Phasen vorbehalten.
 
 ## Spätere Abschnitte · jeweils gesondert freigeben
 

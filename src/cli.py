@@ -7,11 +7,13 @@ import argparse
 import getpass
 import json
 import os
+from pathlib import Path
 import sys
 import warnings
 
 import auth
-from daemon import status
+from daemon import status, storage_call
+from storage import StorageError
 
 
 def ask(role: str) -> dict:
@@ -21,7 +23,8 @@ def ask(role: str) -> dict:
     print(f"\n--- Webkonto {role} ---", file=sys.stderr)
     if role == "admin":
         print("Mit diesem Passwort meldest du dich im Browser als admin an.", file=sys.stderr)
-        print("Du siehst alle Systemdetails, auch Seriennummern und Laufwerksdaten.", file=sys.stderr)
+        print("Du siehst Seriennummern und kannst Datenträger für neue Speicherverbünde löschen.",
+              file=sys.stderr)
         print("Das Passwort gilt nur für ArtimesServer. Dein Ubuntu-Passwort bleibt unverändert.",
               file=sys.stderr)
     else:
@@ -61,7 +64,7 @@ def initialize_accounts() -> None:
         return
 
     print("Lege je ein Passwort für admin und user fest.", file=sys.stderr)
-    print("Beide Konten haben derzeit nur Lesezugriff.", file=sys.stderr)
+    print("Das Konto user hat nur Lesezugriff. Schütze das Admin-Passwort.", file=sys.stderr)
     records = {}
     for role in auth.ROLES:
         records[role] = ask(role)
@@ -70,14 +73,53 @@ def initialize_accounts() -> None:
     print("\nWebkonten admin und user gespeichert.", file=sys.stderr)
 
 
+def storage_command(arguments: list[str]) -> int:
+    """Always review the daemon's current plan, even for an existing JSON file."""
+    if arguments in (["status"], ["resume"]):
+        result = storage_call(arguments[0])
+    elif len(arguments) == 2 and arguments[0] in ("plan", "apply"):
+        items = json.loads(Path(arguments[1]).read_text(encoding="utf-8"))
+        preview = storage_call("plan", pools=items)
+        if not preview["pools"]:
+            print("Keine Änderungen.")
+            return 0
+        print(preview["warning"])
+        for pool in preview["pools"]:
+            print(f"\n{pool['name']} · {pool['mode']} · {', '.join(pool['flags'])}")
+            if pool["mode"] == "RAID0":
+                print("RAID0 ist nicht redundant.")
+            print(f"Brutto {pool['gross']} Byte · Netto geschätzt {pool['net']} Byte")
+            for member in pool["members"]:
+                print(member["path"], member["model"], member["size"], "Byte",
+                      member["serial"] or member["identity"], member["key"])
+            print(*pool["mounts"].values(), sep="\n")
+        if arguments[0] == "plan":
+            return 0
+        if not sys.stdin.isatty():
+            raise StorageError("Bestätigung im interaktiven Terminal erforderlich.")
+        if input("Für diesen Plan DATENVERLUST eingeben: ") != "DATENVERLUST":
+            raise StorageError("Abgebrochen. Keine Datenträger geändert.")
+        result = storage_call("apply", token=preview["token"], confirmed=True)
+    else:
+        raise StorageError("artimesctl storage status | plan DATEI | apply DATEI | resume")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main() -> int:
     """Keep initial setup repeatable and require an explicit reset for any change."""
     parser = argparse.ArgumentParser(prog="artimesctl")
-    parser.add_argument("command", choices=["status", "init", "password"])
+    parser.add_argument("command", choices=["status", "init", "password", "storage"])
     parser.add_argument("arguments", nargs="*")
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("Root-Rechte erforderlich")
+
+    if args.command == "storage":
+        try:
+            return storage_command(args.arguments)
+        except (StorageError, ValueError, EOFError) as error:
+            parser.error(str(error) or "Speicherauftrag abgebrochen.")
 
     if args.command in ("status", "init") and args.arguments:
         parser.error("Keine weiteren Argumente erwartet")

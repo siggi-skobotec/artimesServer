@@ -70,7 +70,12 @@
             <h1>{{report['host'] if admin else 'Mein Server'}}</h1>
             <p>Stand {{report['timestamp']}} · UTC</p>
           </div>
-          <a href="/">Aktualisieren ↻</a>
+          <div class="line">
+            % if admin:
+              <a href="/storage">Speicher verwalten</a>
+            % end
+            <a href="/">Aktualisieren ↻</a>
+          </div>
         </div>
         % if urgent:
           <p role="alert">{{urgent}} Laufwerk(e) mit Warnung oder Fehler. Datensicherung und Zustand prüfen.</p>

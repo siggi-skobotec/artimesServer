@@ -22,6 +22,7 @@ CHECK = (CHECK.replace("EUID", "TEST_UID")
          .replace("/opt/artimes", "tests/absent-base")
          .replace("/etc/artimes", "tests/absent-conf")
          .replace("/var/lib/artimes-web", "tests/absent-web-state")
+         .replace("/var/lib/artimes-storage", "tests/absent-storage")
          .replace("/etc/caddy", "tests/absent-caddy")
          .replace("/var/lib/caddy", "tests/absent-caddy-data")
          .replace("/etc/systemd/system", "tests/absent-units")
@@ -146,7 +147,8 @@ show_completion
         flat = {Path(path).name for path in names}
         self.assertEqual(len(names), len(flat))
         self.assertTrue({"artimesctl", "cli.py", "daemon.py", "web.py", "dashboard.tpl",
-                         "style.css", "deploy.py", "requirements.txt", "artimes-rctrl.service", "artimes-caddy.conf", "https_config.py",
+                         "style.css", "deploy.py", "storage.py", "linux_storage.py", "storage.tpl",
+                         "requirements.txt", "artimes-rctrl.service", "artimes-caddy.conf", "https_config.py",
                          "artimes-web.service", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"} <= flat)
 
     def compare_revisions(self, relation, mode="--install"):

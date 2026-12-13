@@ -2,7 +2,7 @@
 
 ArtimesServer zeigt Systeminformationen, Datenträger und deren Gesundheitszustand im Browser an.
 
-**Der Prototyp ist nur für Testserver vorgesehen.** Die Weboberfläche liest System- und Laufwerksdaten aus. Sie verändert keine Datenträger.
+**Der Prototyp ist nur für Testserver vorgesehen.** Die Speicherverwaltung kann ganze Datenträger löschen. Die praktische Abnahme auf Ubuntu steht noch aus.
 
 ## Installation
 
@@ -34,7 +34,7 @@ sudo bash install.sh --check && sudo bash install.sh --install
 
 Lege für beide Webkonten je ein Passwort mit 10 bis 256 Zeichen fest. Die Eingabe bleibt unsichtbar. Dein Ubuntu-Passwort bleibt unverändert.
 
-- `admin` sieht alle Systemdetails einschließlich der Seriennummern der Laufwerke.
+- `admin` sieht alle Systemdetails und kann neue Btrfs-Verbünde erstellen.
 - `user` sieht eine Übersicht zu Speicherplatz und Laufwerkszustand.
 
 ### 3. Weboberfläche öffnen
@@ -45,9 +45,15 @@ Caddy erstellt zunächst ein lokales Zertifikat. Falls der Browser warnt, [prüf
 
 **Zugriffsschutz:** Der Managementport ist auf allen Netzwerkschnittstellen erreichbar. Wenn du nur lokalen Zugriff möchtest, sperre eingehende Internetverbindungen auf diesen Port für IPv4 und IPv6 in der Firewall.
 
+## Speicher verwalten
+
+Öffne als `admin` **Speicher verwalten**. Wähle Laufwerke, Namen, Redundanz und Verwendungszwecke und klicke auf **Plan prüfen**. Bis dahin bleiben die Datenträger unverändert.
+
+**Die Bestätigung löscht die Daten auf allen im Plan aufgeführten Laufwerken.** Prüfe zuerst die Gerätekennungen und deine Sicherung. Verwende vor der praktischen Abnahme nur eine isolierte VM mit entbehrlichen Testlaufwerken.
+
 ## Datenträger ausblenden
 
-Klicke als `admin` unter **Physische Datenträger** beim gewünschten Laufwerk auf **Ausblenden**. Die Auswahl gilt für beide Konten. Unter **Ausgeblendete Datenträger** kannst du das Laufwerk wieder einblenden.
+Klicke als `admin` unter **Physische Datenträger** beim gewünschten Laufwerk auf **Ausblenden**. Die Auswahl gilt für beide Konten. Unter **Ausgeblendete Datenträger** kannst du das Laufwerk wieder einblenden. Der Anzeigefilter schützt kein Laufwerk vor der Auswahl in der Speicherverwaltung.
 
 ## Aktualisieren
 
@@ -65,7 +71,7 @@ Wenn die angezeigten Änderungen passen, führe `sudo bash install.sh --install`
 - [Betrieb, Updates und Passwort zurücksetzen](docs/betrieb.md)
 - [Anforderungen](docs/anforderungen.md) und [Netzwerk](docs/netz.md)
 - [Entwicklungsregeln](AGENTS.md), [Machbarkeit](docs/FEASIBILITY.md) und [Roadmap](docs/ROADMAP.md)
-- [Testbericht zu Phase 1](docs/phase1.md)
+- [Testbericht zu Phase 1](docs/phase1.md) und [Speicherverwaltung in Phase 2](docs/phase2.md)
 
 ## Lizenz
 

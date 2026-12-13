@@ -1,4 +1,4 @@
-# Phase 1 · Betrieb im isolierten Ubuntu-Labor
+# Betrieb im isolierten Ubuntu-Labor
 
 Nur auf ausdrücklich vorgesehenem Ubuntu Server 26.04.x mit systemd, administrativem Zugriff. Kein Einsatz auf dem N1 oder bei Kunden. Alle Verwaltungsbestandteile auf SYSTEM ablegen. Ein lokales vertrauenswürdiges Projektverzeichnis bereitstellen. Linux-Zeilenenden erhalten. Quelle vor privilegierter Ausführung prüfen. Keine heruntergeladenen Skripte direkt in eine Shell leiten.
 
@@ -35,7 +35,7 @@ sudo openssl x509 -in /var/lib/caddy/.local/share/caddy/pki/authorities/local/ro
 
 Die Sitzung läuft nach 30 Minuten ab. Cookies sind mit Secure, HttpOnly und SameSite=Strict geschützt. Bei geänderten IP-Adressen die Hostliste mit `sudo systemctl restart artimes-web caddy` aktualisieren und neu anmelden.
 
-admin sieht Details, user nur die reduzierte Übersicht. Alle Statusdaten sind lesend. Über lokale Konsole oder verifiziertes SSH mit Root-Rechten:
+admin sieht Details und kann neue Speicherverbünde anlegen. user sieht nur die reduzierte Übersicht. Über lokale Konsole oder verifiziertes SSH mit Root-Rechten:
 
 ```bash
 sudo artimesctl password reset admin
@@ -55,11 +55,17 @@ Der Webdienst speichert die Auswahl in `/var/lib/artimes-web/hidden-disks`. Für
 
 Die Systemlaufwerke stehen zuerst. Alle Partitionsbalken sind gleich breit. Ihre Farben zeigen die Belegung des jeweiligen Dateisystems. Dunkelgrün steht für belegt, Hellgrün für frei und Graublau für den übrigen, etwa reservierten Platz. Schraffierte Balken kennzeichnen fehlende Einzelmessungen. Die Belegung gemeinsamer Speicher steht unter **Logische Speicher & Verbünde**.
 
+## Speicherverwaltung
+
+Für Planung, Freigabe und Fehlerbehandlung gilt der [Betriebsablauf von Phase 2](phase2.md). Der Installer richtet die Werkzeuge und Dienste ein. Er erstellt keine GPT oder Btrfs-Dateisysteme. Ein Update während eines laufenden Speicherauftrags ist gesperrt.
+
+`sudo artimesctl storage status` zeigt den letzten Auftrag, die Wartungssperre und die Gerätekennungen. Bei einem Fehler keine Partitionstabelle manuell überschreiben und die Wartungsmarke nicht löschen. Vor einer Wiederaufnahme den letzten erfolgreichen Schritt und den tatsächlichen Gerätebestand vergleichen.
+
 ## Dienste und Grenzen
 
 Das Ubuntu-Paket caddy aus universe läuft als eigener Dienst. Der Installer reserviert den Caddy-Dienst per systemd-Ergänzung vor der Paketinstallation und übernimmt keine bestehende fremde Einrichtung. Die generierte Datei /run/artimes-https/Caddyfile gilt nur bis zum nächsten Start. Änderungen an /etc/caddy/Caddyfile wirken in dieser Konfiguration nicht. Der Proxy erhält über die Gruppe artimes-http nur Zugriff auf /run/artimes-web/http.sock. Zertifikatsschlüssel bleiben bei Caddy. Der Verwaltungsdaemon besitzt einen getrennten Socket.
 
-artimes-rctrl.service besitzt die notwendigen Root-Rechte und keinen Netzwerklistener. artimes-web.service läuft mit eigenem Systemkonto ohne sudo, ohne Schreibrecht auf Software, Zugangsdaten oder Units. Beide starten unabhängig über systemd. Unix-Socket mit Peer-UID-Prüfung. Genau eine kanonische JSON-Anfrage `{"op":"status"}` mit Zeilenende. Alle anderen Operationen abweisen. Keine frei wählbaren Werkzeuge, Argumente oder Pfade. Spätere privilegierte Änderungen benötigen eine unabhängige Rechteprüfung des Daemons, ausdrückliche Bestätigung am aktuellen Plan und Schutz vor Wiederholung. Peer-UID allein ist kein Benutzernachweis.
+artimes-rctrl.service besitzt die notwendigen Root-Rechte und keinen Netzwerklistener. artimes-web.service läuft mit eigenem Systemkonto ohne sudo, ohne Schreibrecht auf Software, Zugangsdaten oder Units. Beide starten unabhängig über systemd. Unix-Socket mit Peer-UID-Prüfung. Die kanonische JSON-Anfrage `{"op":"status"}` mit Zeilenende bleibt erhalten. Zusätzlich gibt es die in [Phase 2](phase2.md) beschriebenen Speicheroperationen. Keine frei wählbaren Werkzeuge, Argumente oder Pfade. Für die Webfreigabe prüft der Daemon die einmalige Planreferenz und das Admin-Passwort. Wiederaufnahme nur als Root über die CLI.
 
 ## Bewusste Entwicklungsupdates und manuelle Wiederherstellung
 
