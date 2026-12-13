@@ -18,7 +18,7 @@ import auth
 from daemon import status, storage_call
 from storage import FLAGS, PROFILES, StorageError, require
 from https_config import domain_name, local_names
-from inventory import HERE, display_key, mounts, walk
+from inventory import HERE, disk_caption, display_key, mounts, walk
 
 
 def size(value: int | None) -> str:
@@ -236,7 +236,7 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
         """Expose only the chosen report and display helpers to the shared template."""
         return page.render(role=entry["role"], csrf=entry["csrf"], report=data, problem=None,
                            message=message, size=size, label=label, walk=walk, mounts=mounts,
-                           filesystem_usage=filesystem_usage)
+                           filesystem_usage=filesystem_usage, disk_caption=disk_caption)
 
     storage_page = SimpleTemplate(source=(HERE / "storage.tpl").read_text(encoding="utf-8"))
 
@@ -300,7 +300,8 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
         except (StorageError, OSError, ValueError) as error:
             message = f"Speicherstatus nicht verfügbar. {error}"
         return storage_page.render(csrf=entry["csrf"], data=data, draft=draft, preview=preview,
-                                   message=message, size=size, flags=FLAGS, modes=PROFILES)
+                                   message=message, size=size, flags=FLAGS, modes=PROFILES,
+                                   disk_caption=disk_caption)
 
     @app.get("/style.css")
     def stylesheet():

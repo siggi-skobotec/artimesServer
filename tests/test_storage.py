@@ -5,6 +5,7 @@
 from copy import deepcopy
 import io
 import json
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -283,6 +284,50 @@ class Provision(Isolated):
 
 
 class Adapter(Isolated):
+    def test_fresh_server_without_optional_services(self):
+        # A filtered query with no matching units can return 1 and no text.
+        # A healthy base installation still lists the management daemon.
+        def systemctl(args, **kwargs):
+            self.assertEqual(args[:2], ("systemctl", "list-unit-files"))
+            if any(not arg.startswith("-") for arg in args[2:]):
+                return subprocess.CompletedProcess(args, 1, "", "")
+            return subprocess.CompletedProcess(args, 0, "artimes-rctrl.service enabled\n"
+                                               "ssh.service enabled\n\ncaddy.service enabled\n", "")
+
+        self.host.consumers = linux.consumers
+        with patch("linux_storage.subprocess.run", side_effect=systemctl):
+            result = self.apply([draft(["a", "b"], ["DATA", "DOCKER"], "main_disk", mode="RAID0")])
+        self.assertEqual(result["job"]["services"], [])
+        self.assertEqual(result["job"]["state"], "READY")
+        self.assertEqual(self.host.events.count("format"), 1)
+
+    def test_systemd_failure_before_maintenance(self):
+        # A real systemd failure must not be interpreted as an empty list.
+        self.host.consumers = linux.consumers
+        for reason in ("", "Failed to connect to bus"):
+            result = subprocess.CompletedProcess([], 1, "", reason)
+            with (patch("linux_storage.subprocess.run", return_value=result),
+                  self.assertLogs(level="ERROR") as journal):
+                with self.assertRaises(StorageError) as caught:
+                    self.apply([draft()])
+            self.assertIn("systemctl list-unit-files", journal.output[0])
+            self.assertIn("systemctl list-unit-files", str(caught.exception))
+            self.assertIn(reason or "keine Fehlerdetails", str(caught.exception))
+            self.assertIn("Keine Datenträger geändert", str(caught.exception))
+            self.assertFalse(self.manager.busy())
+            self.assertFalse(self.host.events)
+            self.assertIsNone(self.manager.state["job"])
+
+    def test_service_state_failure_identifies_unit(self):
+        # Discovery succeeded, but the service state could not be verified.
+        responses = [subprocess.CompletedProcess([], 0, "docker.socket enabled", ""),
+                     subprocess.CompletedProcess([], 1, "", "")]
+        with (patch("linux_storage.subprocess.run", side_effect=responses),
+              self.assertLogs(level="ERROR"), self.assertRaises(StorageError) as error):
+            linux.consumers()
+        self.assertIn("systemctl show", str(error.exception))
+        self.assertIn("docker.socket", str(error.exception))
+
     def test_root_swap_and_indirect_boot_members(self):
         # All files and mount observations below are synthetic, including
         # the simulated swap partition and an unmounted EFI partition.
@@ -456,7 +501,13 @@ class Interfaces(Isolated):
             visit("/login", dict(csrf=token(visit("/login")), name=role, password="test"), 303)
             if role == "user":
                 visit("/storage", expected=403)
+        # Both drives report a generic SCSI model over different buses.
+        self.host.disks[0].update(model="SCSI", connection="USB")
+        self.host.disks[1].update(model="SCSI", connection="SATA")
         html = visit("/storage")
+        self.assertIn("/sim/a · USB", html)
+        self.assertIn("/sim/b · SATA", html)
+        self.assertNotIn("SCSI", html)
         self.assertIn("SYSTEM · geschützt", html)
         self.assertIn("disabled", html)
         csrf = token(html)
@@ -465,6 +516,8 @@ class Interfaces(Isolated):
                 "devices-0": ["a", "b"], "action": "preview"}
         self.assertIn("Verbund 2", visit("/storage", dict(form, action="add")))
         preview = visit("/storage", form)
+        self.assertIn("/sim/a · USB", preview)
+        self.assertIn("/sim/b · SATA", preview)
         self.assertIn(storage.WARNING, preview)
         self.assertIn("/srv/docker/media", preview)
         self.assertIn("RAID1", preview)
@@ -473,6 +526,9 @@ class Interfaces(Isolated):
                             action="apply", password="test")
         visit("/storage", confirmation, 303)
         self.assertFalse(self.finish()["maintenance"])
-        self.assertIn("READY", visit("/storage"))
+        ready = visit("/storage")
+        self.assertIn("READY", ready)
+        self.assertIn("USB · a", ready)
+        self.assertIn("SATA · b", ready)
         visit("/storage", confirmation)
         self.assertEqual(self.host.events.count("format"), 1)

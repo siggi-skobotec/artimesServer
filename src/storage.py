@@ -232,7 +232,15 @@ class Manager:
                 if previous:
                     history = self.directory / ("job-" + previous["id"] + ".json")
                     atomic(history, json.dumps(previous).encode())
-                services = self.host.consumers()
+                try:
+                    services = self.host.consumers()
+                except StorageError as error:
+                    # This diagnostic is only valid before the job is created.
+                    # Later failures may already have changed partition tables.
+                    raise StorageError(
+                        f"Dienstprüfung fehlgeschlagen. Keine Datenträger geändert. {error} "
+                        "Serverprotokoll mit „sudo journalctl -u artimes-rctrl -n 50“ ansehen."
+                    ) from None
                 self.state["job"] = dict(id=str(uuid.uuid4()), plan=fingerprint, pools=pools,
                                          services=services, state="PREPARING", log=[], last="", error="")
                 self.save()

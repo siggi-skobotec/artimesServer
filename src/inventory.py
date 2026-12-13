@@ -114,19 +114,41 @@ SYSTEM_PATHS = {
 }
 
 
-def connection_label(disk: dict) -> str:
+def connection_label(disk: dict, bus: str = "") -> str:
     """Describe the physical connection without changing the raw transport or identity."""
     transport = (disk.get("tran") or "").strip().lower()
     subsystems = (disk.get("subsystems") or "").lower().split(":")
 
-    # USB storage can expose a SCSI command interface. Prefer the actual bus
-    # in the kernel ancestry over the protocol reported by the enclosure.
+    # USB enclosures may report the protocol of the enclosed SATA drive.
+    # Check the outward-facing connection before interpreting that protocol.
     if "usb" in subsystems or transport == "usb":
         return "USB"
 
+    # The storage scanner already resolves this path for identity checks.
+    # Dashboard snapshots only have lsblk data, so resolve the link here.
+    name = disk["kname"]
+    if not bus and re.fullmatch(r"sd[a-z]+|hd[a-z]+", name):
+        try:
+            bus = str((Path("/sys/class/block") / name).resolve(strict=True))
+        except (OSError, RuntimeError):
+            # Hot removal should not invalidate the entire dashboard.
+            bus = ""
+    if re.search(r"/usb[0-9]+/", bus):
+        return "USB"
+
+    if transport == "sata" or "sata" in subsystems:
+        return "SATA"
+
+    # ATA ports can also carry parallel ATA. Only infer SATA from a
+    # negotiated serial link speed, never from an sdX name alone.
+    port = re.search(r"/ata([0-9]+)/", bus)
+    if port and transport in ("", "ata", "scsi"):
+        speed = read(f"/sys/class/ata_link/link{port[1]}/sata_spd")
+        if re.match(r"[1-9]", speed):
+            return "SATA"
+
     # MMC and SD cards share the mmcblk naming scheme. Only claim embedded
     # MMC when the kernel confirms a non-removable MMC device.
-    name = disk["kname"]
     if re.fullmatch(r"mmcblk\d+", name):
         device = Path("/sys/class/block") / name
         kind = read(device / "device/type")
@@ -201,6 +223,17 @@ def classify(nodes: list, swaps: set, inspect=inspect_disk) -> tuple[list, list]
         vol["state"] = max((d["health"]["state"] for d in disks if d["name"] in vol["members"]),
                            key=priority.index)
     return disks, list(volumes.values())
+
+
+def disk_caption(disk: dict) -> str:
+    """Keep useful model names alongside the external connection."""
+    model = (disk.get("model") or "").strip()
+    connection = disk.get("connection") or ""
+    # Bridges sometimes supply only the protocol as the model. Never
+    # rewrite the original field used by preferences and storage checks.
+    if model.upper() in ("SCSI", "ATA", connection.upper()):
+        return connection or model or "Laufwerk"
+    return " · ".join(filter(None, (model, connection))) or "Laufwerk"
 
 
 def display_key(disk: dict) -> str:

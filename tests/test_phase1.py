@@ -71,7 +71,24 @@ class Inventory(unittest.TestCase):
         self.assertIn("SUBSYSTEMS", inv.COLUMNS.split(","))
         disk = dict(kname="sdb", tran="scsi", subsystems="block:scsi:usb:pci")
         self.assertEqual(inv.connection_label(disk), "USB")
-        self.assertEqual(inv.connection_label(dict(disk, subsystems="block:scsi:pci")), "SCSI")
+        generic = dict(disk, subsystems="block:scsi:pci", model="SCSI")
+        self.assertEqual(inv.connection_label(generic, "/sys/devices/pci/host0/"), "SCSI")
+
+        # A USB enclosure wins over its internal SATA link even if lsblk
+        # omits USB from the subsystem chain. Never inspect real devices.
+        usb = "/sys/devices/pci/usb2/2-1/host1/block/sdb"
+        self.assertEqual(inv.connection_label(dict(generic, tran="sata"), usb), "USB")
+        with patch("inventory.Path.resolve", return_value=usb):
+            self.assertEqual(inv.connection_label(generic), "USB")
+        ata = "/sys/devices/pci/ata4/host3/block/sdb"
+        with patch("inventory.read", return_value="6.0 Gbps") as speed:
+            self.assertEqual(inv.connection_label(generic, ata), "SATA")
+            speed.assert_called_once_with("/sys/class/ata_link/link4/sata_spd")
+        with patch("inventory.read", return_value="<unknown>"):
+            self.assertEqual(inv.connection_label(generic, ata), "SCSI")
+        self.assertEqual(inv.connection_label(dict(generic, tran="sata"), ata), "SATA")
+        self.assertEqual(inv.disk_caption(dict(generic, connection="USB")), "USB")
+        self.assertEqual(generic["model"], "SCSI")
         with patch("inventory.read", side_effect=["MMC", "0", "SD", ""]):
             self.assertEqual(inv.connection_label(dict(kname="mmcblk0")), "eMMC")
             self.assertEqual(inv.connection_label(dict(kname="mmcblk1")), "SD")
@@ -409,7 +426,7 @@ class Browser(unittest.TestCase):
         self.app = web.create_app(8443, lambda: report, preferences=self.preferences)
         self.login("admin")
         self.assertLess(self.body.index("/dev/vda"), self.body.index("/dev/sdb"))
-        self.assertIn("USB", self.body)
+        self.assertIn("External · USB", self.body)
         self.assertNotIn("SCSI", self.body)
         self.assertIn("Legende zur Speicherbelegung", self.body)
         self.assertIn("60 % belegt", self.body)

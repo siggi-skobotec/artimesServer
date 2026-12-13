@@ -139,7 +139,7 @@
                 <form method="post" action="/disks/visibility" class="line">
                   <input type="hidden" name="csrf" value="{{csrf}}">
                   <input type="hidden" name="disk" value="{{d['display_key']}}">
-                  <strong>{{d['path']}} · {{d.get('model') or d.get('connection') or 'Datenträger'}} · {{size(d['size'])}}</strong>
+                  <strong>{{d['path']}} · {{disk_caption(d)}} · {{size(d['size'])}}</strong>
                   <button name="action" value="show">Einblenden</button>
                 </form>
               % end
@@ -150,7 +150,7 @@
             % parts = [p for p in d.get('children',[]) if p['type']=='part']
             <section>
               <div class="line">
-                <strong>{{d['path']}} · {{d.get('model') or d.get('connection') or 'Datenträger'}}</strong>
+                <strong>{{d['path']}} · {{disk_caption(d)}}</strong>
                 % if d['system']:
                   <b class="badge system">SYSTEM · geschützt</b>
                 % end
@@ -165,11 +165,8 @@
               </div>
               <p>
                 {{size(d['size'])}}
-                % if d.get('connection') and d.get('model'):
-                  · {{d['connection']}}
-                % end
                 % vendor = (d.get('vendor') or '').strip()
-                % if vendor and vendor.upper() != 'SCSI':
+                % if vendor and vendor.upper() not in ('SCSI', 'ATA'):
                   · {{vendor}}
                 % end
               </p>

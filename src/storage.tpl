@@ -66,7 +66,10 @@
         <p>{{pool['filesystem']}} · {{pool['uuid']}}</p>
         <p>{{size(pool['gross'])}} brutto · ca. {{size(pool['net'])}} netto</p>
         % for member in pool['members']:
-          <p>{{member['model'] or 'Laufwerk'}} · {{member['identity']}}</p>
+          <!-- Older pool records have no connection. Prefer a unique live
+               match so moving a disk to another enclosure is reflected. -->
+          % matches = [d for d in data['disks'] if d['key'] == member['key']]
+          <p>{{disk_caption(matches[0] if len(matches) == 1 else member)}} · {{member['identity']}}</p>
         % end
         % for flag,path in pool['mounts'].items():
           <p>{{flag}} · {{path}}</p>
@@ -88,7 +91,7 @@
           <p>{{size(pool['gross'])}} brutto · ca. {{size(pool['net'])}} netto vor Metadaten und Reserven</p>
           % for member in pool['members']:
             <p>
-              <b>{{member['path']}} · {{member['model'] or 'Modell unbekannt'}}</b> · {{size(member['size'])}}
+              <b>{{member['path']}} · {{disk_caption(member)}}</b> · {{size(member['size'])}}
               % if member['serial'] and member['serial'] != member['identity']:
                 · Seriennummer {{member['serial']}}
               % end
@@ -150,7 +153,7 @@
               % reason = 'Bereits zugeordnet' if disk['key'] in assigned else disk['blocked']
               <label class="device">
                 <input type="checkbox" name="devices-{{i}}" value="{{disk['key']}}" {{'disabled' if reason else ''}} {{'checked' if disk['key'] in row.get('devices',[]) else ''}}>
-                {{disk['path']}} · {{disk['model'] or 'Laufwerk'}} · {{size(disk['size'])}} · {{disk['identity']}}
+                {{disk['path']}} · {{disk_caption(disk)}} · {{size(disk['size'])}} · {{disk['identity']}}
                 % if reason:
                   <b class="badge system">{{'SYSTEM · geschützt' if disk['system'] else reason}}</b>
                 % end

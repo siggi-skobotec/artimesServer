@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import uuid
 
+from inventory import connection_label
 from storage import PROFILES, StorageError, atomic, digest, require
 
 
@@ -43,6 +44,11 @@ def acquire():
 
 def run(*args, text="", timeout=90, fds=()) -> str:
     """Only internal call sites choose executables and argument positions."""
+    # Identify the actual systemd operation and unit even for silent failures.
+    # Other tools may take device paths or labels, so keep their arguments private.
+    operation = args[0]
+    if operation == "systemctl":
+        operation = " ".join(args)
     # Journal each modifying command without its stdin or any credentials.
     # The durable operation record holds the enclosing step and its result.
     if args[0] in ("mount", "umount", "mkfs.btrfs", "chattr", "systemctl", "btrfs", "sfdisk"):
@@ -52,10 +58,14 @@ def run(*args, text="", timeout=90, fds=()) -> str:
         result = subprocess.run(args, input=text, capture_output=True, text=True,
                                 errors="replace", timeout=timeout, env=ENV, pass_fds=fds)
     except (OSError, subprocess.TimeoutExpired) as error:
-        raise StorageError(f"{args[0]} nicht ausführbar oder Zeitlimit erreicht: {error}") from None
+        raise StorageError(f"{operation} nicht ausführbar oder Zeitlimit erreicht: {error}") from None
     if result.returncode:
         reason = result.stderr.strip() or result.stdout.strip()
-        raise StorageError(f"{args[0]} (Code {result.returncode}): {reason[:600]}")
+        if not reason:
+            reason = "Das Programm hat keine Fehlerdetails ausgegeben."
+        message = f"{operation} (Code {result.returncode}): {reason[:600]}"
+        logging.error("%s", message)
+        raise StorageError(message)
     return result.stdout.strip()
 
 
@@ -245,9 +255,12 @@ def scan() -> list:
             holders = Path("/sys/dev/block") / item["maj:min"] / "holders"
             if any(holders.iterdir()):
                 blocked = "Aktive Geräteabhängigkeit"
+        # Keep the original model and resolved path for revalidation.
+        # The friendly connection label is only used for presentation.
+        bus = str(root.resolve(strict=True))
         result.append(dict(key=digest(identity), identity=identity, serial=node.get("serial"),
                            model=node.get("model"), path=path, dev=key, size=int(node["size"]),
-                           sector=int(node["log-sec"]), bus=str(root.resolve(strict=True)),
+                           sector=int(node["log-sec"]), bus=bus, connection=connection_label(node, bus),
                            sequence=int((root / "diskseq").read_text()), parts=parts,
                            system=key in protected, mounts=sorted(removable[key]),
                            active=sorted(active_btrfs[key]), blocked=blocked))
@@ -561,11 +574,15 @@ def release(pools: list) -> None:
 
 def consumers() -> list:
     """Only manage explicitly supported units. Never stop shared containerd."""
-    units = run("systemctl", "list-unit-files", "--no-legend", "--no-pager",
-                "artimes-app-*.service", "artimes-backup.*", "docker.service",
-                "docker.socket", "containerd.service")
+    # systemctl reports an error when none of the requested patterns matches.
+    # Query the complete inventory, then filter locally. A fresh server with
+    # no optional consumers is valid, a failed inventory must still abort.
+    units = run("systemctl", "list-unit-files", "--no-legend", "--no-pager", "--full", "--plain")
+    require(units, "systemctl list-unit-files hat keine Systemdienste aufgelistet.")
     names = []
     for line in units.splitlines():
+        if not line.strip():
+            continue
         unit = line.split()[0]
         if re.fullmatch(r"artimes-app-[A-Za-z0-9_-]+\.service|artimes-backup\.(service|timer)|docker\.(socket|service)", unit):
             names.append(unit)
@@ -583,6 +600,8 @@ def consumers() -> list:
 
 def guard(pools: list, marker: Path, services: list) -> None:
     """Persist all boot interlocks before stopping the managed consumers."""
+    if not services:
+        return
     for service in services:
         unit = service["unit"]
         folder = UNITS / (unit + ".d")
@@ -642,4 +661,5 @@ def restart(services: list) -> None:
     for service in reversed(services):
         if service["active"]:
             run("systemctl", "start", service["unit"], timeout=180)
-            run("systemctl", "is-active", "--quiet", service["unit"])
+            # Keep systemd's state text for the operator if activation failed.
+            run("systemctl", "is-active", service["unit"])

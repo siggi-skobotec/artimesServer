@@ -13,6 +13,7 @@ import warnings
 
 import auth
 from daemon import status, storage_call
+from inventory import disk_caption
 from storage import StorageError
 
 
@@ -90,7 +91,7 @@ def storage_command(arguments: list[str]) -> int:
                 print("RAID0 ist nicht redundant.")
             print(f"Brutto {pool['gross']} Byte · Netto geschätzt {pool['net']} Byte")
             for member in pool["members"]:
-                print(member["path"], member["model"], member["size"], "Byte",
+                print(member["path"], disk_caption(member), member["size"], "Byte",
                       member["serial"] or member["identity"], member["key"])
             print(*pool["mounts"].values(), sep="\n")
         if arguments[0] == "plan":

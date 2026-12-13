@@ -95,6 +95,8 @@ WWN oder Seriennummer liefern den dauerhaften Schlüssel. Während eines Auftrag
 
 Der Daemon berücksichtigt vorhandene Units für `artimes-backup.service`, den zugehörigen Timer, `artimes-app-*.service`, `docker.socket` und `docker.service`. `containerd.service` wird nur bei ausdrücklicher Kennzeichnung durch `/etc/artimes/containerd-exclusive` als dediziert behandelt. Diese Kennzeichnung darf bei gemeinsam genutztem containerd nicht gesetzt sein. Fremde Anwendungen und frei gestartete Backup-Prozesse werden nicht pauschal beendet. Die zugehörigen Artimes-Anwendungen und der Backupdienst selbst sind spätere Phasen.
 
+Der Daemon ruft die vollständige Liste der installierten Units ab und wählt die unterstützten Dienste lokal aus. Fehlen alle optionalen Dienste, geht die Einrichtung mit leerer Stoppliste weiter. Schlägt die Abfrage selbst fehl, endet der Versuch vor Wartung und Partitionierung. Details liefert `sudo journalctl -u artimes-rctrl -n 50`.
+
 Die erfassten Dienste erhalten systemd-Ergänzungen für Wartung und Mount-Abhängigkeiten. DATA und DOCKER werden konservativ für die erfassten Verbraucher vorausgesetzt. BACKUP bindet nur die Backup-Units. Nur zuvor aktive Dienste sollen nach Erfolg wieder starten. SSH, Netzwerk, Caddy und Artimes-Verwaltung bleiben außerhalb der Stoppliste.
 
 | Zustand | Bedeutung |
@@ -113,7 +115,7 @@ Ein nicht lesbares Journal sperrt die Speicherverwaltung. Die lesende Inventarsc
 
 | Ebene | Ergebnis am Entwicklungsrechner |
 |---|---|
-| Phase 2 | 22 automatisierte Tests in [test_storage.py](../tests/test_storage.py) mit simulierten Geräten, temporären Dateien, WSGI und abgefangenen Linux-Befehlen |
+| Phase 2 | 25 automatisierte Tests in [test_storage.py](../tests/test_storage.py) mit simulierten Geräten, temporären Dateien, WSGI und abgefangenen Linux-Befehlen |
 | Bestehende Tests | 54 bestanden, ein Linux-spezifischer SO_PEERCRED-Test unter Windows übersprungen |
 | Browser | Chrome mit isoliertem Profil und synthetischen Daten bis zur Bestätigungsseite für zwei unterschiedlich große Laufwerke mit RAID1, DATA und DOCKER. Kein echter Schreibauftrag. |
 | Ubuntu Server 26.04.x | **Nicht praktisch getestet.** Keine freigegebene VM, kein Loop- oder Hardwaretest, keine Bootabnahme. |
