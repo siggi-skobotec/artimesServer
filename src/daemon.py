@@ -15,6 +15,7 @@ from threading import Lock
 import time
 
 import auth
+import ddns
 from applications import Controller
 from inventory import snapshot
 import linux_storage
@@ -34,6 +35,7 @@ class StorageAPI:
         self.apps = None
         self.attempts = deque()
         self.lock = Lock()
+        self.ddns_lock = Lock()
 
     def authenticate(self, password) -> None:
         # A local web UID alone is never permission to destroy data.
@@ -55,7 +57,23 @@ class StorageAPI:
         owner = "root" if uid == 0 else "web"
         manager = self.manager
         require(manager is not None, "Speicherjournal nicht lesbar. Keine Speicherfreigabe.", 1306)
+        if operation == "storage.ddns":
+            action = request.get("action")
+            if action not in ("status", "save", "check", "disable"):
+                raise StorageError("[AS-2304] Unbekannte DDNS-Aktion.")
+            if action != "status" and uid != 0:
+                self.authenticate(request.get("password"))
+            with self.ddns_lock:
+                return ddns.control(manager.directory, request)
         if operation == "storage.apps":
+            # The root-only package timer already wakes once a minute.
+            # A network problem must not block local storage and package jobs.
+            if uid == 0 and request.get("action") == "tick":
+                try:
+                    with self.ddns_lock:
+                        ddns.control(manager.directory, {"action": "tick"})
+                except (StorageError, ValueError, OSError, KeyError, TypeError):
+                    logging.warning("DDNS-Auftrag nicht verfügbar. Einstellungen prüfen.")
             # Keep damaged package metadata isolated from storage recovery.
             with self.lock:
                 if self.apps is None:

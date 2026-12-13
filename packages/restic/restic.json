@@ -1,0 +1,6 @@
+{
+  "id": "restic",
+  "name": "DATA-Sicherung",
+  "architectures": ["amd64", "arm64"],
+  "images": {"restic": "docker.io/restic/restic:0.20.0"}
+}

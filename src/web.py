@@ -301,6 +301,31 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
 
     storage_page = SimpleTemplate(name="storage.tpl", lookup=[str(HERE)])
     docker_page = SimpleTemplate(name="docker.tpl", lookup=[str(HERE)])
+    network_page = SimpleTemplate(name="ddns.tpl", lookup=[str(HERE)])
+
+    @app.route("/ddns", method=["GET", "POST"])
+    def network_view():
+        """Only the fixed cloud host may be managed. Never echo submitted secrets."""
+        submitted = request.method == "POST"
+        entry = csrf() if submitted else current()
+        if not entry or entry["role"] != "admin":
+            raise HTTPError(403)
+        message = ""
+        data = None
+        try:
+            if submitted:
+                fields = {k: request.forms.getunicode(k, "") for k in
+                          ("action", "domain", "interval", "login", "token", "password")}
+                for kind in ("A", "AAAA"):
+                    fields[kind] = request.forms.get(kind) == "yes"
+                storage_call("ddns", **fields)
+                redirect("/ddns", 303)
+            data = storage_call("ddns", action="status")
+        except StorageError as error:
+            message = str(error)
+        except (OSError, ValueError, KeyError):
+            message = "[AS-2312] DDNS-Einstellungen nicht verfügbar. Verwaltungsdienst prüfen."
+        return network_page.render(data=data, csrf=entry["csrf"], message=message)
 
     # Sample on demand, independently of the slower SMART inventory. Share
     # a short cache across tabs to avoid nearly simultaneous CPU readings.
@@ -360,7 +385,7 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
             if submitted:
                 fields = {k: request.forms.getunicode(k, "") for k in (
                     "package", "action", "password", "confirm", "instance", "domain", "hour", "interval",
-                    "threads", "level", "keep")}
+                    "threads", "level", "keep", "target", "start", "passphrase", "repeat")}
                 for key in ("automatic", "scheduled"):
                     fields[key] = request.forms.get(key) == "yes"
                 result = storage_call("apps", **fields)

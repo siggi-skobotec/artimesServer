@@ -13,6 +13,7 @@ import shutil
 from threading import RLock, Thread
 
 import docker_host as runtime
+import data_backup
 from docker_host import check, run
 import linux_storage as host
 from packages_host import available_memory, catalogue, memory, timestamp, write
@@ -70,6 +71,7 @@ class Controller:
         result = dict(installed=bool(shutil.which("docker")), active=False, error="",
                       version="", compose="", running=self.running, packages=[], ram=memory(),
                       available=available_memory())
+        result["backup"] = data_backup.view(self.manager.state["pools"], records.get("restic", {}))
         for spec in self.catalog.values():
             record = records.get(spec["id"], {})
             # Templates need to know whether retained data exist, never the
@@ -112,11 +114,14 @@ class Controller:
         if action == "tick":
             check(uid == 0, "[AS-2031] Nur der lokale Zeitgeber darf diese Aktion starten.")
         else:
-            check(action in ACTIONS + PRIVATE, "[AS-2032] Unbekannte Paketaktion.")
+            check(action in ACTIONS + PRIVATE + data_backup.ACTIONS, "[AS-2032] Unbekannte Paketaktion.")
             if uid != 0:
                 authenticate(request.get("password"))
         key = request.get("package")
-        check(isinstance(key, str) and key in self.catalog, "[AS-2033] Unbekanntes Serverpaket.")
+        if action in data_backup.ACTIONS:
+            check(key == "restic", "[AS-2033] Unbekanntes Serverpaket.")
+        else:
+            check(isinstance(key, str) and key in self.catalog, "[AS-2033] Unbekanntes Serverpaket.")
         if action == "purge":
             check(request.get("confirm") == "LÖSCHEN " + key, "[AS-2034] Löschbestätigung fehlt.")
         with self.lock:
@@ -126,6 +131,16 @@ class Controller:
             lease = host.acquire()
             try:
                 pool = runtime.select(self.manager.state)
+                # Leave minute zero to the existing Nextcloud time slots.
+                # A deferred backup stays due until the shared worker is free.
+                now = datetime.now()
+                if action == "tick" and now.minute and data_backup.due(self.records.get("restic", {}), now):
+                    action = "backup_now"
+                if action in data_backup.ACTIONS:
+                    accepted = self.start_backup(lease, pool, action, request, now)
+                    if accepted:
+                        lease = None
+                    return dict(accepted=accepted)
                 record = self.records.setdefault(key, dict(state="Nicht installiert", settings=DEFAULT.copy()))
                 spec = self.catalog[key]
                 if action == "purge":
@@ -157,6 +172,74 @@ class Controller:
             finally:
                 if lease is not None:
                     lease.close()
+
+    def start_backup(self, lease, pool, action, request, now):
+        """Validate all web input before handing the exclusive lease to a worker."""
+        record = self.records.setdefault("restic", {})
+        options = {}
+        if action == "backup_init":
+            check(not record.get("repository"), "[AS-2212] Repository bereits eingerichtet.")
+            target = request.get("target")
+            data_backup.select(self.manager.state["pools"], target)
+            password = request.get("passphrase")
+            check(isinstance(password, str) and 16 <= len(password) <= 128 and password.isprintable()
+                  and password == password.strip() and password == request.get("repeat")
+                  and password != request.get("password"),
+                  "[AS-2216] Eigenes Backup-Passwort mit 16–128 Zeichen wählen und identisch wiederholen.")
+            options.update(target=target, passphrase=password, schedule=data_backup.settings(request))
+        else:
+            check(record.get("repository"), "[AS-2217] DATA-Sicherung zuerst einrichten.")
+            if action == "backup_config":
+                record["schedule"] = data_backup.settings(request)
+                record["last_slot"] = data_backup.slot(record, now)
+                self.save()
+                return False
+
+        self.running = True
+        try:
+            Thread(target=self.execute_backup, args=(lease, pool, record, action, options),
+                   daemon=False).start()
+        except Exception:
+            self.running = False
+            raise
+        return True
+
+    def execute_backup(self, lease, pool, record, action, options):
+        """Keep errors in the backup card, independent of Nextcloud's lifecycle."""
+        try:
+            record.update(operation=action, state="Läuft", error="", step="Docker prüfen", attempt=timestamp())
+            if action == "backup_now":
+                record["last_slot"] = data_backup.slot(record, datetime.now())
+            self.save()
+            root = runtime.activate(pool)
+            # Use the same verified pool and exclusive lease for the export
+            # and the subsequent Restic snapshot, including the first run.
+            databases = []
+            if action != "backup_check":
+                for key, spec in self.catalog.items():
+                    if not spec.get("database"):
+                        continue
+                    package_record = self.records.get(key, {})
+                    if package_record.get("installed") or package_record.get("owner"):
+                        databases.append(self.package(spec, pool, root, package_record))
+                    else:
+                        # A missing journal must never silently omit an existing DB.
+                        check(not (root / "applications" / key / "state/database").exists(),
+                              "[AS-2219] Datenbank ohne Paketzuordnung gefunden. Paketstatus prüfen.")
+            data_backup.execute(record, self.manager.state["pools"], self.manager.directory,
+                                action, options, self.save, databases=databases)
+            record.update(state="Bereit", operation="", step="", interrupted="")
+        except Exception as error:
+            message = str(error) if isinstance(error, StorageError) else "[AS-2218] Sicherungsauftrag fehlgeschlagen. Ziel und Speicherplatz prüfen."
+            record.update(state="Fehler", operation="", error=message)
+            logging.error("DATA-Sicherung · %s", message)
+        finally:
+            with self.lock:
+                try:
+                    self.save()
+                finally:
+                    lease.close()
+                    self.running = False
 
     def execute(self, lease, spec, pool, record, action, domain):
         previous = record["state"]

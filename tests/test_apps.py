@@ -80,7 +80,18 @@ class Access(unittest.TestCase):
         self.assertNotIn("Installation bestätigen", html)
         data["root"] = "/sim"
         data["used"] = 0
-        self.assertIn("Installation bestätigen", page.render(data=data, csrf="token", message="", confidential="", size=str))
+        html = page.render(data=data, csrf="token", message="", confidential="", size=str)
+        self.assertLess(html.index("Benutzernamen <strong>setup"), html.index("Installation bestätigen"))
+        item["record"].update(state="Erstinstallation ausstehend", installed=True, retained=True,
+                              url="https://cloud.example.org")
+        html = page.render(data=data, csrf="token", message="", confidential="", size=str)
+        self.assertLess(html.index("Benutzernamen <strong>setup"), html.index("Nextcloud-Einrichtung starten"))
+        self.assertIn("<details open><summary>Technische Zugangsdaten", html)
+        self.assertNotIn('id="private"', html)
+        item["record"]["state"] = "Betriebsbereit"
+        html = page.render(data=data, csrf="token", message="", confidential="", size=str)
+        self.assertNotIn("setup-guide", html)
+        self.assertIn("Anwendung öffnen", html)
         item["record"].update(error="AS-2093", step="Nextcloud starten", retained=True)
         item["containers"] = [dict(Service="cloud", State="exited", Health="", Image="test",
                                    exit_code=137, oom=True, finished="2026-12-13T04:05:06Z")]
@@ -141,6 +152,20 @@ class Compose(unittest.TestCase):
                 route.unlink.assert_called_once_with(missing_ok=True)
                 run.assert_called_with("systemctl", "restart", "caddy.service")
 
+    def test_typable_passwords_and_legacy_secrets(self):
+        from nextcloud import new_credential, valid_credential
+        for name in ("setup", "root", "mysql", "redis"):
+            self.assertTrue(valid_credential(name, "ab" * 32))
+            value = new_credential(name)
+            self.assertEqual(len(value), 24)
+            for pattern in ("[A-Z]", "[a-z]", "[2-9]", "[-._]"):
+                self.assertRegex(value, pattern)
+            self.assertNotRegex(value, "[0Oo1Il]")
+            self.assertFalse(valid_credential(name, "a" * 24))
+            self.assertFalse(valid_credential(name, "Ab2-" * 5 + "Ab2#"))
+        self.assertRegex(new_credential("harp"), "^[0-9a-f]{64}$")
+        self.assertFalse(valid_credential("harp", "Ab2-" * 6))
+
     def test_secrets_survive_retry(self):
         from nextcloud import Nextcloud
         from packages_host import catalogue
@@ -148,9 +173,15 @@ class Compose(unittest.TestCase):
             package = Nextcloud(catalogue()["nextcloud"], {}, Path(tmp), {}, lambda: None)
             for name in ("secrets", "database"):
                 (package.state / name).mkdir(parents=True)
+            # Simulate a partially initialized package from an older release.
+            (package.state / "secrets/setup").write_text("ab" * 32)
             package.credentials()
             original = package.secret("mysql")
             package.credentials()
+            self.assertEqual(package.secret("setup"), "ab" * 32)
+            self.assertEqual(len(original), 24)
+            self.assertIn("password=" + package.secret("root"), package.secret("client.cnf"))
+            self.assertIn("requirepass " + package.secret("redis"), package.secret("redis.conf"))
             self.assertEqual(original, package.secret("mysql"))
             self.assertNotEqual(original, package.secret("root"))
             self.assertNotIn(original, str(package.record))

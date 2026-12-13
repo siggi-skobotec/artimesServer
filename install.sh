@@ -26,9 +26,10 @@ files=(
     src/cli.py src/auth.py src/inventory.py src/daemon.py
     src/packages_host.py packages/nextcloud/nextcloud.json src/applications.py
     systemd/artimes-packages.timer systemd/artimes-packages.service
+    src/ddns.py src/ddns.tpl systemd/artimes-ddns.service
     src/docker.tpl src/private.js
     src/nextcloud.py
-    src/backups.py
+    src/backups.py src/data_backup.py packages/restic/restic.json
     src/checkpoints.py
     src/docker_host.py
     src/storage.py src/linux_storage.py src/storage.tpl src/pools.tpl

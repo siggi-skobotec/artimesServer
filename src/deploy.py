@@ -17,6 +17,7 @@ import tempfile
 # after removing a file from install.sh. That lets an upgrade retire the old copy.
 # Customer settings, certificates and data directories must never be added.
 TARGETS = {
+    "artimes-ddns.service": Path("/etc/systemd/system/artimes-ddns.service"),
     "artimes-packages.timer": Path("/etc/systemd/system/artimes-packages.timer"),
     "artimes-packages.service": Path("/etc/systemd/system/artimes-packages.service"),
     "artimesctl": Path("/usr/local/bin/artimesctl"),

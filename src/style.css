@@ -530,6 +530,23 @@ td,th {
     padding: 12px 0;
 }
 
+/* Keep the one-time setup instructions distinct from red error messages. */
+.setup-guide {
+    background: #eef6ff;
+    border-left: 4px solid var(--used);
+    border-radius: 8px;
+    padding: 14px 18px;
+    margin-bottom: 18px;
+}
+
+.setup-guide ol {
+    padding-left: 22px;
+}
+
+.setup-guide li + li {
+    margin-top: 6px;
+}
+
 .confirm [role=alert] {
     white-space: pre-line;
 }
@@ -545,6 +562,11 @@ td,th {
 
 .confirm label + label {
     margin-top: 20px;
+}
+
+/* Grid gaps already separate fields. Keep paired inputs on one baseline. */
+.confirm .grid label + label {
+    margin-top: 0;
 }
 
 .confirm .danger {

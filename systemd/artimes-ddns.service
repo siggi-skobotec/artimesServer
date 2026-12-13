@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG)
+# SPDX-License-Identifier: GPL-3.0-or-later
+# See NOTICE for attribution and LICENSE for the license terms.
+
+# The existing minute timer queues this worker only for a configured cloud.
+# Keep outbound HTTPS out of the web and root management processes.
+[Unit]
+Description=ArtimesServer Nextcloud DNS and certificate check
+After=network-online.target
+ConditionPathExists=/etc/artimes/ddns.json
+ConditionPathExists=/run/artimes-publish/nextcloud.caddy
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=artimes-ddns
+StateDirectoryMode=0700
+UMask=0077
+LoadCredential=ddns:/etc/artimes/ddns.json
+ExecStart=/usr/bin/python3 -EsB /opt/artimes/current/ddns.py
+TimeoutStartSec=90
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6

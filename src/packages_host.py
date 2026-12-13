@@ -83,7 +83,8 @@ def resolve_images(spec: dict) -> dict:
         check(len(digests) == 1 and re.fullmatch(r"sha256:[0-9a-f]{64}", next(iter(digests))),
               f"[AS-2023] Kein eindeutiger Digest für {service}.")
         images[service] = repo + "@" + digests.pop()
-    images["cron"] = images["cloud"]
+    if "cloud" in images:
+        images["cron"] = images["cloud"]
     return images
 
 

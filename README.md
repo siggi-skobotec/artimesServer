@@ -62,6 +62,18 @@ Der Installer richtet Docker auf einem frischen Testserver ein. Eine bestehende 
 
 Die [Anleitung und der Testbericht](docs/docker.md) beschreiben Zertifikate, Sicherungen und die noch ausstehende Abnahme. Verwende vorerst nur Testdaten.
 
+## DDNS & HTTPS
+
+Für eine öffentliche Nextcloud-Domain bei Joker.com DynDNS aktivieren und DynA (IPv4), DynAAAA (IPv6) oder beide einrichten. Unter **DDNS & HTTPS** die passenden Adressfamilien wählen, die separaten DynDNS-Zugangsdaten eintragen und **Speichern und abgleichen** wählen.
+
+ArtimesServer prüft die DNS-Einträge standardmäßig alle fünf Minuten. Caddy benötigt für Let’s Encrypt von außen erreichbares TCP 443 auf jeder veröffentlichten Adresse. [Einrichtung und Zertifikatsprüfung](docs/netz.md#ddns-für-nextcloud)
+
+## DATA sichern
+
+Unter **Docker → DATA-Sicherung · Restic** das separate BACKUP-Ziel wählen, ein eigenes Backup-Passwort vergeben und den Zeitplan festlegen. Das Passwort außerhalb des Servers aufbewahren. **Einrichten und jetzt sichern** startet die erste Sicherung aller DATA-Pools.
+
+ArtimesServer sichert die verwaltete Nextcloud-Datenbank bei jedem Lauf als frischen SQL-Dump zusammen mit DATA. Es bleiben 7 Tages-, 4 Wochen- und 12 Monatsstände. Nextcloud-Dateien und Konfiguration auf DOCKER benötigen zusätzlich eine eigene Sicherung. [Anleitung und Wiederherstellung](docs/data-backup.md)
+
 ## Datenträger ausblenden
 
 Klicke als `admin` unter **Physische Datenträger** beim gewünschten Laufwerk auf **Ausblenden**. Die Auswahl gilt für beide Konten. Unter **Ausgeblendete Datenträger** kannst du das Laufwerk wieder einblenden. Der Anzeigefilter schützt kein Laufwerk vor der Auswahl in der Speicherverwaltung.

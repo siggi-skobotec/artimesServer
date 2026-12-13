@@ -79,6 +79,8 @@ Caddy terminiert HTTPS auf dem Host. Die flüchtige Route liegt in `/run/artimes
 
 **HaRP besitzt über den Docker-Socket faktisch Root-Rechte auf dem Host.** Nur vertrauenswürdige ExApps einsetzen. Host-Bind-Mounts über HaRP sind eingeschränkt. Zusätzliche Container sperren vorsorglich Updates und Entfernung. Eine automatische Sicherung beliebiger ExApp-Daten ist offen. Die [AppAPI-Registrierung](https://docs.nextcloud.com/server/stable/admin_manual/exapps_management/ManagingDeployDaemons.html) liest den Schlüssel über Standardeingabe ein. Während OCC läuft, können privilegierte Beobachter das Argument im Container sehen.
 
+Neue Passwörter für `setup`, MariaDB und Redis haben 24 Zeichen. Sie enthalten Groß- und Kleinbuchstaben, Ziffern und mindestens eines der Zeichen `-`, `.` und `_`. Der Generator lässt leicht verwechselbare Zeichen aus. Der technische HaRP-Schlüssel behält 64 Hexzeichen. Ein Update erhält alle bestehenden Zugangsdaten.
+
 Zufällige technische Passwörter verbleiben in einem privaten Verzeichnis. Einzelne Dateien sind für den jeweiligen Dienst lesbar eingebunden. Der Report wird auf Anforderung erzeugt. Webzugriffe erfordern Administratorrechte, CSRF-Prüfung und erneute Passwortprüfung. Die Anzeige wird nach 60 Sekunden entfernt. Downloads und Kopien bleiben vertraulich und müssen verschlüsselt aufbewahrt werden. Daten, Dumps und Snapshots auf dem Pool sind nicht automatisch verschlüsselt.
 
 ## Betrieb und Wiederherstellung
@@ -89,7 +91,7 @@ Zufällige technische Passwörter verbleiben in einem privaten Verzeichnis. Einz
 - Bei Fehlern nach dem Snapshot versucht der Dienst die Rückkehr zum vorherigen Paket einschließlich Datenbank, Dateien, Secrets und Images. Der fehlerhafte Baum bleibt als `failed-…` zur Prüfung erhalten. Nach erfolgreichem Rücksetzen pausiert die Automatik. Speicherplatz dieser Bäume überwachen.
 - Bei Unterbrechung zuerst Fehlerschritt, freien Platz, Mount und Paketstatus prüfen. **Wiederherstellung prüfen** nur nach Sichtung auslösen. Ohne sicheren Rücksetzpunkt oder bei unterbrochenem Verzeichnistausch ist manuelle Prüfung nötig. Keine Marker löschen und keinen Pool neu anlegen. Vor Eingriffen alle verbliebenen Stände extern sichern.
 
-**Ein SQL-Dump allein enthält keine Benutzerdateien.** Beide Sicherungsarten liegen auf demselben Pool. Für einen Totalausfall zusätzlich konsistente Stände samt Verwaltungsdaten und Image-Referenzen verschlüsselt auf ein unabhängiges Medium übertragen. Die Wiederherstellung nach vollständigem Poolverlust einschließlich neuer UUIDs ist noch kein automatisierter Vorgang.
+**Ein SQL-Dump allein enthält keine Benutzerdateien.** Die lokalen Dumps und Btrfs-Snapshots liegen auf demselben Pool. Die [Restic-Sicherung](data-backup.md) überträgt zusätzlich bei jedem Sicherungslauf einen neuen MariaDB-Dump mit Prüfsumme auf das BACKUP-Ziel. Für einen Totalausfall zusätzlich konsistente Stände der Benutzerdateien samt Konfiguration, Verwaltungsdaten und Image-Referenzen verschlüsselt auf ein unabhängiges Medium übertragen. Die Wiederherstellung nach vollständigem Poolverlust einschließlich neuer UUIDs ist noch kein automatisierter Vorgang.
 
 ## Lokale Testergebnisse
 

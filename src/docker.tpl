@@ -14,7 +14,7 @@
 </head>
 <body>
 <header><div class="wrap"><b>Artimes<span>Server</span></b>
-  <div class="line"><a href="/storage">Speicher verwalten</a><a href="/">Zur Übersicht</a></div>
+  <div class="line"><a href="/ddns">DDNS &amp; HTTPS</a><a href="/storage">Speicher verwalten</a><a href="/">Zur Übersicht</a></div>
 </div></header>
 <main class="wrap storage">
   <div class="intro"><h1>Docker</h1><a href="/docker">Status aktualisieren ↻</a></div>
@@ -41,7 +41,7 @@
         <div><dt>Speicherpool</dt><dd>{{data.get('pool','Keiner')}}</dd></div>
         <div><dt>Frei</dt><dd>{{size(data.get('free'))}}</dd></div>
         <div><dt>Laufende Container</dt><dd>{{data.get('count',0)}}</dd></div>
-        <div><dt>Installierte Pakete</dt><dd>{{sum(bool(p['record'].get('installed')) for p in data['packages'])}}</dd></div>
+        <div><dt>Installierte Pakete</dt><dd>{{sum(bool(p['record'].get('installed')) for p in data['packages']) + bool(data.get('backup', {}).get('record', {}).get('installed'))}}</dd></div>
       </dl>
       <details><summary>Technische Details</summary>
         <p>{{data['version']}} · {{data['compose']}} · {{size(data['ram'])}} RAM · {{size(data.get('available'))}} verfügbar</p>
@@ -54,6 +54,88 @@
         % end
       </details>
     </section>
+    % if data.get('backup'):
+      <!-- Restic runs only during a job. A stopped service is normal here. -->
+      % backup = data['backup']
+      % job, schedule = backup['record'], backup['schedule']
+      <section>
+        <div class="line"><strong>DATA-Sicherung · Restic</strong>
+          <b class="badge">{{job.get('state', 'Nicht eingerichtet')}}</b>
+        </div>
+        <p>Alle Dateien aus DATA werden verschlüsselt und versioniert. Die Sicherung behält 7 tägliche, 4 wöchentliche und 12 monatliche Stände. Ältere Stände werden automatisch aufgeräumt.</p>
+        <p>Für Nextcloud wird bei jedem Lauf die MariaDB-Datenbank als SQL-Dump mitgesichert. Nextcloud-Dateien auf DOCKER benötigen eine eigene Sicherung.</p>
+        <dl>
+          <div><dt>DATA-Quellen</dt><dd>{{', '.join(backup['sources']) or 'Keine'}}</dd></div>
+          % if job.get('installed'):
+            <div><dt>BACKUP-Ziel</dt><dd>{{job['name']}}</dd></div>
+            <div><dt>Letzte Sicherung</dt><dd>{{job.get('success', 'Noch keine')}}</dd></div>
+            <div><dt>Gesicherte Dateien</dt><dd>{{job.get('files', '–')}} · {{size(job.get('bytes'))}}</dd></div>
+            % for db in job.get('databases', []):
+              <div><dt>Letzter gesicherter SQL-Dump · {{db['name']}}</dt><dd>{{size(db['size'])}} · {{db['time']}}</dd></div>
+            % end
+          % end
+        </dl>
+        % if job.get('step'):
+          <p>Letzter Schritt · {{job['step']}}</p>
+        % end
+        % if job.get('error'):
+          <p role="alert">{{job['error']}}</p>
+        % end
+        % if job.get('installed'):
+          <details>
+            <summary>Sicherungsstände ({{len(job.get('versions', []))}})</summary>
+            <p>{{job['path']}} · Letzte vollständige Prüfung {{job.get('checked','noch ausstehend')}}</p>
+            % for version in reversed(job.get('versions', [])):
+              <p>{{version['time']}} · <code>{{version['id']}}</code> · {{'DATA + SQL-Dump' if version.get('sql') else 'Nur DATA'}}</p>
+            % end
+          </details>
+        % end
+        % if not backup['sources'] or not backup['targets']:
+          <p>Ein DATA-Pool und ein separater Pool mit ausschließlich BACKUP werden benötigt.</p>
+        % elif data.get('root') and not data['running']:
+          <form method="post" action="/docker" class="confirm">
+            <input type="hidden" name="csrf" value="{{csrf}}">
+            <input type="hidden" name="package" value="restic">
+            % if not job.get('installed'):
+              <label>BACKUP-Ziel
+                <select name="target" required>
+                  % for uuid, name in backup['targets']:
+                    <option value="{{uuid}}">{{name}}</option>
+                  % end
+                </select>
+              </label>
+              <p>Bewahren Sie das Backup-Passwort außerhalb dieses Servers auf. Ohne Passwort ist die Wiederherstellung auf einem anderen Gerät unmöglich.</p>
+              <div class="grid">
+                % for field,title in [('passphrase','Neues Backup-Passwort (16–128 Zeichen)'),('repeat','Backup-Passwort wiederholen')]:
+                  <label>{{title}}<input type="password" name="{{field}}" autocomplete="new-password" minlength="16" maxlength="128" required></label>
+                % end
+              </div>
+            % end
+            <div class="grid">
+              <label>Automatisch sichern
+                <select name="interval">
+                  % for hours in backup['intervals']:
+                    % title = {0:'Nur manuell',1:'Stündlich',24:'Täglich'}.get(hours, 'Alle '+str(hours)+' Stunden')
+                    <option value="{{hours}}" {{'selected' if hours == schedule['interval'] else ''}}>{{title}}</option>
+                  % end
+                </select>
+              </label>
+              <label>Startzeit am Server<input type="time" name="start" value="{{schedule['start']}}" required></label>
+            </div>
+            <label>ArtimesServer-Passwort für admin<input type="password" name="password" autocomplete="current-password" maxlength="256" required></label>
+            <div class="line">
+              % if job.get('installed'):
+                <button name="action" value="backup_config">Zeitplan speichern</button>
+                <button name="action" value="backup_now">Jetzt sichern</button>
+                <button name="action" value="backup_check">Sicherung prüfen</button>
+              % else:
+                <button name="action" value="backup_init">Einrichten und jetzt sichern</button>
+              % end
+            </div>
+          </form>
+        % end
+      </section>
+    % end
     % for item in data['packages']:
       % spec,record,cfg = item['spec'],item['record'],item['config']
       <section>
@@ -78,11 +160,25 @@
         % if record.get('operation') and data['running']:
           <p role="status">{{record.get('step') or 'Auftrag wird vorbereitet'}} · Status aktualisieren, um den Fortschritt zu prüfen.</p>
         % end
-        % if record.get('url') and record.get('installed'):
+        % setup_pending = record.get('state') == 'Erstinstallation ausstehend'
+        % if setup_pending:
+          <!-- Explain the proxy prompt before the browser opens it. The
+               secret itself stays behind the existing authenticated form. -->
+          <aside class="setup-guide">
+            <h2>Nextcloud zum ersten Mal öffnen</h2>
+            <p>Der Browser fragt zuerst nach dem Zugang zur Einrichtung. Dieser Schutz verhindert, dass jemand anderes das erste Administratorkonto anlegt.</p>
+            <ol>
+              <li>Geben Sie unten Ihr ArtimesServer-Passwort für <strong>admin</strong> ein und wählen Sie unter <strong>Technische Zugangsdaten</strong> die Schaltfläche <strong>60 Sekunden anzeigen</strong>.</li>
+              <li>Kopieren Sie im Report oben unter <code>passwords</code> das Passwort bei <code>setup</code> ohne Anführungszeichen.</li>
+              <li>Öffnen Sie Nextcloud und geben Sie im Anmeldefenster den Benutzernamen <strong>setup</strong> und das kopierte Passwort ein.</li>
+              <li>Legen Sie anschließend im Nextcloud-Assistenten Ihr eigenes Administratorkonto an.</li>
+            </ol>
+            % if record.get('url') and record.get('installed'):
+              <a href="{{record['url']}}" target="_blank" rel="noopener">Nextcloud-Einrichtung starten ↗</a>
+            % end
+          </aside>
+        % elif record.get('url') and record.get('installed'):
           <a href="{{record['url']}}" target="_blank" rel="noopener">Anwendung öffnen ↗</a>
-        % end
-        % if record.get('state') == 'Erstinstallation ausstehend':
-          <p>Den Einrichtungsschutz mit dem Benutzer setup und dem Passwort im vertraulichen Report öffnen. Danach das eigene Nextcloud-Administratorkonto anlegen.</p>
         % end
         % if record.get('update'):
           <p>Aktualisierung verfügbar</p>
@@ -98,6 +194,7 @@
                 <input name="domain" value="cloud.home.arpa" required maxlength="253">
               </label>
               <p>Für den LAN-Betrieb den Namen im lokalen DNS auf diesen Server richten und dem Caddy-Stammzertifikat auf den Geräten vertrauen. Für eine öffentliche Domain muss Port 443 erreichbar sein.</p>
+              <p>Beim ersten Öffnen fragt der Browser nach dem Benutzernamen <strong>setup</strong> und einem automatisch erzeugten Passwort. Sie finden es nach der Installation hier unter <strong>Technische Zugangsdaten</strong>.</p>
             % end
             <label>ArtimesServer-Passwort für admin
               <input type="password" name="password" autocomplete="current-password" required maxlength="256">
@@ -115,7 +212,7 @@
               % end
             </div>
             % if record.get('retained'):
-              <details><summary>Technische Zugangsdaten / vertrauliche Informationen</summary>
+              <details {{'open' if setup_pending else ''}}><summary>Technische Zugangsdaten / vertrauliche Informationen</summary>
                 <p>Admin-Passwort oben erneut eingeben. Den Report sicher aufbewahren.</p>
                 <button name="action" value="reveal">60 Sekunden anzeigen</button>
                 <button name="action" value="report">Vertraulichen Report herunterladen</button>

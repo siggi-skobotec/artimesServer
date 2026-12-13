@@ -77,6 +77,7 @@
             % if admin:
               <a href="/storage">Speicher verwalten</a>
               <a href="/docker">Docker</a>
+              <a href="/ddns">DDNS &amp; HTTPS</a>
             % end
             <a href="/">Aktualisieren ↻</a>
           </div>

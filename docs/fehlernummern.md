@@ -264,3 +264,50 @@ Für einen Bericht genügen meist Fehlernummer, Version, Schritt, Modus und die 
 | AS-2100 | … · Zeitlimit von … Sekunden erreicht. |
 | AS-2101 | … fehlgeschlagen (Code …). |
 | AS-2102 | Nextcloud-Start vor Ende des Assistenten abgebrochen. Die alte Startoption ruft `occ maintenance:update:htaccess` zu früh auf. Artimes aktualisieren und unter Docker die Einrichtung mit „Wiederherstellung prüfen“ fortsetzen. Daten behalten. |
+
+## DATA-Sicherung
+
+| Nummer | Bedeutung |
+|---|---|
+| AS-2201 | Ungültiges Sicherungsintervall oder ungültige Startzeit. |
+| AS-2202 | Kein DATA-Pool eingerichtet. |
+| AS-2203 | Genau ein separates BACKUP-Ziel auswählen und einbinden. |
+| AS-2204 | Das Sicherungsziel teilt Datenträger mit einem anderen Pool. |
+| AS-2205 | DATA- oder BACKUP-Einhängung fehlt oder wurde ersetzt. |
+| AS-2206 | Zusätzliche Einhängung unter DATA oder BACKUP. Sicherung angehalten. |
+| AS-2207 | Restic-Repository fehlt oder ist unvollständig. Keine automatische Neuanlage. |
+| AS-2208 | Restic-Image nicht eindeutig verifiziert. |
+| AS-2209 | Sicherung unvollständig. Dateien nicht lesbar. Keine Rotation. |
+| AS-2210 | Restic-Container startet nicht. Image, Mounts und laufende Aufträge prüfen. |
+| AS-2211 | Restic fehlgeschlagen (Code …). Ziel, Platz und Schlüssel prüfen. |
+| AS-2212 | Repository oder Schlüssel bereits vorhanden. Bestand vor Einrichtung prüfen. |
+| AS-2213 | Lokaler Sicherungsschlüssel fehlt oder ist nicht geschützt. |
+| AS-2214 | Sicherungsziel oder Repository wurde ausgetauscht. |
+| AS-2215 | Neuer Sicherungsstand nicht bestätigt. Keine Rotation. |
+| AS-2216 | Eigenes Backup-Passwort mit 16–128 Zeichen wählen und identisch wiederholen. |
+| AS-2217 | DATA-Sicherung zuerst einrichten. |
+| AS-2218 | Sicherungsauftrag fehlgeschlagen. Ziel und Speicherplatz prüfen. |
+| AS-2219 | Datenbankverzeichnis ohne Paketzuordnung gefunden. Speicherjournal prüfen. |
+| AS-2220 | Datenbankpaket nicht einsatzbereit. Einrichtung oder Wiederherstellung abschließen. |
+| AS-2221 | MariaDB gestoppt oder nicht bereit. Paket starten und Sicherung erneut ausführen. |
+| AS-2222 | SQL-Dump gehört nicht zur erwarteten Datenbank. |
+| AS-2223 | SQL-Dump oder Prüfdatei fehlt oder wurde ersetzt. |
+| AS-2224 | Prüfsumme, Größe oder Metadaten des SQL-Dumps stimmen nicht überein. |
+| AS-2225 | SQL-Dump im neuen Restic-Stand nicht bestätigt. Keine Rotation. |
+
+## DDNS und HTTPS
+
+| Nummer | Bedeutung |
+|---|---|
+| AS-2301 | Öffentliche Nextcloud-Domain fehlt oder wurde geändert. |
+| AS-2302 | A und/oder AAAA sowie gültiges Prüfintervall wählen. |
+| AS-2303 | Gesonderte Joker-DynDNS-Zugangsdaten eingeben. |
+| AS-2304 | Unbekannte DDNS-Aktion. |
+| AS-2305 | DDNS-Dienst nicht verfügbar. systemctl status artimes-ddns prüfen. |
+| AS-2306 | Öffentliche DNS-Abfrage fehlgeschlagen. CNAME und DNS prüfen. |
+| AS-2307 | Keine geeignete öffentliche Adresse ermittelt. Keine Änderung. |
+| AS-2308 | Mehrere Zieladressen vorhanden. Einträge bei Joker prüfen. |
+| AS-2309 | Joker lehnt die DynDNS-Zugangsdaten ab. |
+| AS-2310 | DynA oder DynAAAA für diesen Namen bei Joker einrichten. |
+| AS-2311 | DDNS-Änderung nicht bestätigt. Anbieter und Verbindung prüfen. |
+| AS-2312 | DDNS-Einstellungen nicht verfügbar. Verwaltungsdienst prüfen. |

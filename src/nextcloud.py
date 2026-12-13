@@ -20,6 +20,33 @@ READY = "Betriebsbereit"
 NETWORK = "172.30.221."
 ROUTE = Path("/run/artimes-publish/nextcloud.caddy")
 
+# Avoid easily confused characters (0/O/o and 1/I/l). The punctuation
+# must survive Redis session URLs and unquoted database option files.
+PASSWORD_GROUPS = ("ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnpqrstuvwxyz", "23456789", "-._")
+PASSWORD_ALPHABET = "".join(PASSWORD_GROUPS)
+PASSWORD_LENGTH = 24
+
+
+def valid_credential(name: str, value: str) -> bool:
+    """Keep existing installations and the machine-only HaRP key compatible."""
+    if re.fullmatch("[0-9a-f]{64}", value):
+        return True
+    if name == "harp" or len(value) != PASSWORD_LENGTH:
+        return False
+    if not all(char in PASSWORD_ALPHABET for char in value):
+        return False
+    return all(any(char in group for char in value) for group in PASSWORD_GROUPS)
+
+
+def new_credential(name: str) -> str:
+    """Draw fresh candidates until all four groups occur in random positions."""
+    if name == "harp":
+        return secrets.token_hex(32)
+    while True:
+        value = "".join(secrets.choice(PASSWORD_ALPHABET) for _ in range(PASSWORD_LENGTH))
+        if valid_credential(name, value):
+            return value
+
 
 def domain_name(value: str) -> str:
     name = value.strip().lower()
@@ -371,8 +398,8 @@ class Nextcloud(Package):
                 check(not initialized, "[AS-2047] Zugangsdaten fehlen. Sicherung erforderlich.")
                 # Only individual files cross into containers. Host access is
                 # restricted by the enclosing root-only 0700 directories.
-                atomic(path, secrets.token_hex(32).encode(), 0o400 if name in ("setup", "harp") else 0o444)
-            check(re.fullmatch("[0-9a-f]{64}", self.secret(name)), "[AS-2048] Ungültiges Secret.")
+                atomic(path, new_credential(name).encode(), 0o400 if name in ("setup", "harp") else 0o444)
+            check(valid_credential(name, self.secret(name)), "[AS-2048] Ungültiges Secret.")
         # Read-only files avoid passwords in process arguments and Compose.
         config = {"database": self.spec["database"],
                   "client.cnf": "[client]\nuser=root\npassword="+self.secret("root")+"\n",

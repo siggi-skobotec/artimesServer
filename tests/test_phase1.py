@@ -499,6 +499,27 @@ class Browser(unittest.TestCase):
         self.assertIn("/dev/nvme0n1", self.body)
         self.assertFalse(self.preferences.exists())
 
+    def test_network_admin_only(self):
+        self.login("user")
+        token = self.token()
+        self.assertEqual(self.call("/ddns"), 403)
+        self.storage.assert_not_called()
+        self.call("/logout", {"csrf": token})
+        self.login("admin")
+        self.assertIn('href="/ddns"', self.body)
+        data = dict(domain="cloud.example.org", enabled=True, active=True, bound=True, overdue=False,
+                    login="fixture", interval=5, intervals=[5], families=["AAAA"], result={})
+        self.storage.return_value = data
+        self.assertEqual(self.call("/ddns"), 200)
+        self.assertIn('name="AAAA" value="yes" checked', self.body)
+        fields = dict(action="save", token="private-fixture", AAAA="yes", password="admin-fixture")
+        self.assertEqual(self.call("/ddns", dict(fields, csrf="bad")), 403)
+        self.call("/ddns")
+        self.assertEqual(self.call("/ddns", dict(fields, csrf=self.token())), 303)
+        self.assertFalse(self.storage.call_args.kwargs["A"])
+        self.assertTrue(self.storage.call_args.kwargs["AAAA"])
+        self.assertNotIn("private-fixture", self.body)
+
     def test_docker_admin_only_and_private_report(self):
         # A normal page never calls the secret endpoint. Even a logged-in
         # administrator must submit a CSRF-bound form and reauthenticate.
