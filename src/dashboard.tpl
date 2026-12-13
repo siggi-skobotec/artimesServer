@@ -6,7 +6,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>ArtimesServer · {{'Übersicht' if role else 'Anmeldung'}}</title>
+    <title>ArtimesServer · {{problem[1] if problem else ('Übersicht' if role else 'Anmeldung')}}</title>
     <link rel="stylesheet" href="/style.css">
   </head>
   <body>
@@ -20,17 +20,27 @@
             <input type="hidden" name="csrf" value="{{csrf}}">
             <small>{{role.upper()}}</small> <button>Abmelden</button>
           </form>
+        % elif problem:
+          <small>HTTP {{problem[0]}}</small>
         % else:
           <small>ANMELDUNG</small>
         % end
       </div>
     </header>
     <main class="wrap">
-      % if message:
+      % if message and not problem:
         <p role="alert">{{message}}</p>
       % end
 
-      % if not role:
+      % if problem:
+        <!-- Recovery must work even when no session could be established. -->
+        <section class="login">
+          <small>FEHLER {{problem[0]}}</small>
+          <h1>{{problem[1]}}</h1>
+          <p>{{message}}</p>
+          <a href="/login">Zur Anmeldung</a>
+        </section>
+      % elif not role:
         <section class="login">
           <small>ARTIMESSERVER · 0.1</small>
           <h1>Anmelden</h1>

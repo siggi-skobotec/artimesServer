@@ -322,6 +322,9 @@ class Browser(unittest.TestCase):
 
     def login(self, role):
         self.assertEqual(self.call("/login"), 200)
+        # A browser derives its POST Origin from the preceding HTML response.
+        # Our in-memory client sets it explicitly, so also check the policy.
+        self.assertEqual(self.headers["referrer-policy"], "same-origin")
         old = self.cookie
         self.assertIn("HttpOnly", self.headers["set-cookie"])
         self.assertIn("Secure", self.headers["set-cookie"])
@@ -329,6 +332,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.call("/login", dict(name=role, password=self.password, csrf=self.token())), 303)
         self.assertNotEqual(old, self.cookie)
         self.assertEqual(self.call("/"), 200)
+        self.assertEqual(self.headers["referrer-policy"], "same-origin")
 
     def test_user(self):
         self.assertIn(self.call("/"), (302,303))
@@ -336,6 +340,8 @@ class Browser(unittest.TestCase):
         self.assertNotIn("ONLY-ADMIN", self.body)
         self.assertNotIn("testbox", self.body)
         self.assertEqual(self.call("/admin"), 403)
+        self.assertIn("Zugriff verweigert", self.body)
+        self.assertNotIn("ONLY-ADMIN", self.body)
 
     def test_admin(self):
         self.login("admin")
@@ -370,8 +376,25 @@ class Browser(unittest.TestCase):
         self.call("/login")
         token = self.token()
         self.assertEqual(self.call("/login", {"csrf":"bad"}), 403)
+        self.assertIn("Formular nicht mehr gültig", self.body)
         self.origin = "https://untrusted.invalid"
         self.assertEqual(self.call("/login", {"csrf":token}), 403)
+
+    def test_null_origin_stays_blocked(self):
+        # Even with a valid token and password an opaque origin must fail
+        # before account lookup. Offer a fresh navigation instead of a form.
+        self.call("/login")
+        form = dict(name="admin", password=self.password, csrf=self.token())
+        self.origin = "null"
+        with patch("auth.verify") as verify:
+            self.assertEqual(self.call("/login", form), 403)
+            verify.assert_not_called()
+        self.assertIn("Herkunft der Anfrage", self.body)
+        self.assertIn('href="/style.css"', self.body)
+        self.assertIn('href="/login"', self.body)
+        self.assertNotIn(self.password, self.body)
+        self.assertNotIn(form["csrf"], self.body)
+        self.assertEqual(self.headers["cache-control"], "no-store")
 
     def test_https_network_hosts(self):
         names = ["192.168.10.11", "[2001:db8::1]", "server.example.org"]

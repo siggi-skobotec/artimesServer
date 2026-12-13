@@ -35,10 +35,14 @@ Windows-Arbeitsbereich mit Python 3.12.14 der vorhandenen Codex-Laufzeit und GNU
 | Inventory | 5 bestanden | Synthetische LVM-, md-, Swap-, Btrfs- und SMART-Fälle, Systemmarkierung, fehlende Werte und fehlende Linux-Messquellen. |
 | Local | 9 bestanden, 1 übersprungen | Nachrichtenprüfung, simulierte UID, Cache, CLI-JSON, verweigerte Passwortänderung, wiederholte Konto-Initialisierung, Passwortgrenzen, Wiederholung nach Tippfehlern, Abbruch ohne teilweise gespeicherte Konten und Handler mit Speicherstreams. Echte Peer-UID über Linux-Socket ausstehend. |
 | NetworkAddresses | 3 bestanden | Fehlende oder ungültige lokale Adressen, gültige IPv4- und IPv6-Adressen im selben Datensatz, Betrieb ohne LAN-Adresse und Fehler bei der Netzwerkabfrage. |
-| Browser | 12 bestanden | LAN-Links für IPv4 und IPv6. Direkte WSGI-Aufrufe ohne Netzwerk. ADMIN-/USER-Anmeldung, maskierte Gerätedaten, grafische Elemente, Rollen, Host, Origin, CSRF, falsches Passwort, Drosselung, Abmeldung, Ablauf, Widerruf nach Kontowechsel, Daemon-Ausfall. |
-| **Summe** | **47 bestanden, 1 übersprungen, 0 fehlgeschlagen** | Kein Nachweis einer vollständigen Ubuntu-Installation. |
+| Browser | 13 bestanden | LAN-Links für IPv4 und IPv6. Direkte WSGI-Aufrufe ohne Netzwerk. ADMIN-/USER-Anmeldung, maskierte Gerätedaten, grafische Elemente, Rollen, Host, Origin einschließlich `null`, CSRF, falsches Passwort, Drosselung, Abmeldung, Ablauf, Widerruf nach Kontowechsel, Daemon-Ausfall. |
+| **Summe** | **48 bestanden, 1 übersprungen, 0 fehlgeschlagen** | Kein Nachweis einer vollständigen Ubuntu-Installation. |
 
-Unverändertes install.sh --check lehnte die Windows-Umgebung erwartungsgemäß vor der Installation ab. Keine produktiven Zugangsdaten verwendet. Kein Dienst wurde auf dem Entwicklungsrechner eingerichtet. Die Tests des Webcodes prüfen HTML-Antworten, keine visuelle Browserdarstellung oder echte SSH-Verbindung.
+Unverändertes install.sh --check lehnte die Windows-Umgebung erwartungsgemäß vor der Installation ab. Keine produktiven Zugangsdaten verwendet. Kein Dienst wurde auf dem Entwicklungsrechner eingerichtet. Die automatisierten WSGI-Tests prüfen HTML-Antworten. Eine visuelle Abnahme steht aus.
+
+### Browserprüfung der Webanmeldung
+
+Ein zusätzlicher Test mit Chrome im Hintergrund nutzte ein temporäres Profil, einen lokalen HTTPS-Testserver und synthetische Konten und Inventardaten. Vor der Korrektur sendete Chrome das Formular mit `Origin: null`. Beide Rollen erhielten HTTP 403. Mit `Referrer-Policy: same-origin` sendete Chrome die erwartete HTTPS-Herkunft. Für beide Rollen folgte auf HTTP 303 eine Übersicht mit HTTP 200. Der Test verwendete weder Caddy noch die Ubuntu-Dienste.
 
 ## Nachtrag zum HTTPS-Zugang · 13.12.2026
 

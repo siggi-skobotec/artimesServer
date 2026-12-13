@@ -52,6 +52,11 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost")) -> 
     lock = RLock()
     page = SimpleTemplate(source=(HERE / "dashboard.tpl").read_text(encoding="utf-8"))
 
+    def same_origin():
+        """Require the exact HTTPS origin, including the management port."""
+        host = request.environ.get("HTTP_HOST", "").lower()
+        return request.get_header("Origin") == "https://" + host
+
     @app.hook("before_request")
     def guard():
         """Check the configured HTTPS host and restrict POSTs to small same-origin forms."""
@@ -59,7 +64,7 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost")) -> 
         if host not in hosts or request.environ.get("wsgi.url_scheme") != "https":
             raise HTTPError(400)
         if request.method == "POST":
-            if request.get_header("Origin") != "https://" + host:
+            if not same_origin():
                 raise HTTPError(403)
             if request.content_type.split(";")[0] != "application/x-www-form-urlencoded":
                 raise HTTPError(415)
@@ -71,7 +76,10 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost")) -> 
         """Keep management data out of caches and restrict embedded content."""
         response.set_header("Cache-Control", "no-store")
         response.set_header("X-Content-Type-Options", "nosniff")
-        response.set_header("Referrer-Policy", "no-referrer")
+        # Browsers send Origin: null for form POSTs under no-referrer.
+        # Keep the origin for our own login/logout forms so guard() can
+        # verify it, while withholding the referrer from other sites.
+        response.set_header("Referrer-Policy", "same-origin")
         response.set_header("Content-Security-Policy",
                             "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 
@@ -121,7 +129,7 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost")) -> 
 
     def render(entry, data=None, message=""):
         """Expose only the chosen report and display helpers to the shared template."""
-        return page.render(role=entry["role"], csrf=entry["csrf"], report=data,
+        return page.render(role=entry["role"], csrf=entry["csrf"], report=data, problem=None,
                            message=message, size=size, label=label, walk=walk, mounts=mounts)
 
     @app.get("/style.css")
@@ -186,8 +194,36 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost")) -> 
             response.status = 503
             return render(entry, message="Inventar nicht verfügbar. Verwaltungsdienst prüfen.")
 
-    for code in (400, 403, 404, 405, 413, 415, 429, 500):
-        app.error(code)(lambda error: "Anfrage abgelehnt oder Dienst nicht verfügbar.")
+    # Render errors without loading accounts or inventory. Only display fixed
+    # messages so request data and internal exceptions stay out of the page.
+    problems = {
+        400: ("Ungültige Serveradresse", "Öffnen Sie die HTTPS-Adresse aus der Installation."),
+        403: ("Zugriff verweigert", "Für diese Seite benötigen Sie das Webkonto admin."),
+        404: ("Seite nicht gefunden", "Prüfen Sie die Adresse oder kehren Sie zur Anmeldung zurück."),
+        405: ("Anfrage nicht unterstützt", "Öffnen Sie die Seite erneut über die Anmeldung."),
+        413: ("Eingabe zu lang", "Kürzen Sie die Eingabe und versuchen Sie es erneut."),
+        415: ("Ungültiges Formular", "Öffnen Sie das Formular erneut im Browser."),
+        429: ("Zu viele Anfragen", "Bitte warten Sie einige Minuten und versuchen Sie es erneut."),
+        500: ("Interner Serverfehler", "Bitte versuchen Sie es später erneut. Prüfen Sie bei wiederholten Fehlern das Protokoll von artimes-web."),
+    }
+
+    def error_page(error):
+        """Explain how to recover without weakening origin or session checks."""
+        code = error.status_code
+        title, message = problems[code]
+        if code == 403 and request.method == "POST":
+            title = "Formular nicht mehr gültig"
+            message = "Laden Sie die Seite neu und erlauben Sie Cookies für diesen Server."
+            if not same_origin():
+                title = "Herkunft der Anfrage nicht bestätigt"
+                message = "Öffnen Sie die HTTPS-Adresse direkt und senden Sie das Formular dort erneut ab."
+
+        # Bottle applies its error response after running the response hook.
+        headers()
+        return page.render(role=None, problem=(code, title), message=message)
+
+    for code in problems:
+        app.error(code)(error_page)
     return app
 
 
