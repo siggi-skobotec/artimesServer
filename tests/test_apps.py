@@ -98,3 +98,17 @@ class Compose(unittest.TestCase):
             self.assertEqual("docker.sock" in str(service), name == "harp")
             self.assertNotIn("NEXTCLOUD_ADMIN_", str(service))
         self.assertIn("MYSQL_DATABASE_FILE", services["cloud"]["environment"])
+
+    def test_setup_route_and_public_routes(self):
+        from nextcloud import site
+        from packages_host import catalogue
+        ports = catalogue()["nextcloud"]["ports"]
+        setup = site("cloud.home.arpa", ports, "hash")
+        self.assertIn("tls internal", setup)
+        self.assertIn("basic_auth", setup)
+        self.assertNotIn("/exapps/", setup)
+        public = site("cloud.example.org", ports)
+        self.assertIn("/exapps/", public)
+        self.assertNotIn("8782", public)
+        with self.assertRaises(StorageError):
+            site("host.example.org {\n}", ports)

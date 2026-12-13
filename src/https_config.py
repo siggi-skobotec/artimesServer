@@ -165,6 +165,11 @@ if __name__ == "__main__":
     domain = domain_name((settings / "domain").read_text())
     names = local_names()
     content = config(port, names, domain)
+    # A root-owned, volatile application route is published only after
+    # validating the package. A cold boot starts with management alone.
+    application = Path("/run/artimes-publish/nextcloud.caddy")
+    if application.exists():
+        content += "\n" + application.read_text(encoding="utf-8")
     if options == ["--addresses"]:
         for link in login_links(names, port):
             print(link)
