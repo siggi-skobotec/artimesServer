@@ -104,8 +104,20 @@ def site(domain: str, ports: dict, password_hash="") -> str:
         # A local DNS name alone is not an access boundary. Enforce LAN
         # source addresses even if a router forwards the HTTPS listener.
         lines.extend(["    @outside not remote_ip private_ranges", "    respond @outside 403"])
+    else:
+        # Keep the final host name even before the router forwards TCP 443.
+        # Caddy tries the issuers in order, including on certificate renewal.
+        # Restrict ACME to TLS-ALPN so no HTTP listener is needed on port 80.
+        lines.extend(["    tls {",
+                      "        issuer acme https://acme-v02.api.letsencrypt.org/directory {",
+                      "            disable_http_challenge",
+                      "        }",
+                      "        issuer internal",
+                      "    }"])
     if password_hash:
-        lines.extend(["    basic_auth {", "        setup " + password_hash,
+        # Caddy 2.6.2 only knows the original spelling. Newer versions
+        # still accept it as an alias. Strip credentials after authentication.
+        lines.extend(["    basicauth {", "        setup " + password_hash,
                       "    }", "    request_header -Authorization"])
     else:
         lines.extend(["    @office path /browser/* /hosting/* /cool/* /cool /lool/*",
@@ -207,14 +219,27 @@ class Nextcloud(Package):
             os.chown(ROUTE, 0, grp.getgrnam("caddy").gr_gid)
         else:
             ROUTE.unlink()
+        self.apply_route()
+
+    def apply_route(self):
+        """Report which boundary failed without exposing the setup hash."""
+        failure = ("[AS-2040] Vorprüfung der HTTPS-Konfiguration für Nextcloud fehlgeschlagen. "
+                   "Caddy-Version und erzeugte Konfiguration prüfen. Port 443 wurde noch nicht getestet.")
         try:
             run("python3", "-IB", str(Path(__file__).with_name("https_config.py")), "--check")
+            failure = ("[AS-2088] Caddy konnte die geprüfte HTTPS-Konfiguration nicht starten. "
+                       "Port 443 und das Dienstprotokoll mit journalctl -u caddy prüfen.")
             run("systemctl", "restart", "caddy.service")
-        except Exception:
-            # Drop the application fragment and recover the management site.
+        except StorageError:
+            # Always close the old application route, even when the candidate
+            # failed validation during a transition into maintenance mode.
             ROUTE.unlink(missing_ok=True)
-            run("systemctl", "restart", "caddy.service")
-            raise StorageError("[AS-2040] HTTPS-Konfiguration fehlgeschlagen. Domain und Port 443 prüfen.") from None
+            try:
+                run("systemctl", "restart", "caddy.service")
+            except StorageError:
+                raise StorageError("[AS-2089] Auch der Neustart der Verwaltung ohne Nextcloud "
+                                   "ist fehlgeschlagen. Am Server journalctl -u caddy prüfen.") from None
+            raise StorageError(failure) from None
 
     def configure(self):
         self.record["state"] = "Konfiguration läuft"

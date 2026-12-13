@@ -105,13 +105,34 @@ class Compose(unittest.TestCase):
         ports = catalogue()["nextcloud"]["ports"]
         setup = site("cloud.home.arpa", ports, "hash")
         self.assertIn("tls internal", setup)
-        self.assertIn("basic_auth", setup)
+        self.assertIn("basicauth {", setup)
+        self.assertNotIn("issuer acme", setup)
+        self.assertIn("request_header -Authorization", setup)
         self.assertNotIn("/exapps/", setup)
         public = site("cloud.example.org", ports)
+        for route in (public, site("cloud.example.org", ports, "hash")):
+            self.assertLess(route.index("issuer acme"), route.index("issuer internal"))
+            self.assertIn("disable_http_challenge", route)
+        self.assertNotIn("basicauth", public)
         self.assertIn("/exapps/", public)
         self.assertNotIn("8782", public)
         with self.assertRaises(StorageError):
             site("host.example.org {\n}", ports)
+
+    def test_https_failures_distinguish_validation_restart_and_fallback(self):
+        from nextcloud import Nextcloud
+        from packages_host import catalogue
+        pkg = Nextcloud(catalogue()["nextcloud"], {}, Path("/sim"), {}, lambda: None)
+        error = StorageError("synthetic private output")
+        for code, results in (("2040", [error, ""]), ("2088", ["", error, ""]),
+                              ("2089", [error, error])):
+            with self.subTest(code=code), patch("nextcloud.ROUTE") as route, \
+                    patch("nextcloud.run", side_effect=results) as run:
+                with self.assertRaisesRegex(StorageError, "AS-" + code) as raised:
+                    pkg.apply_route()
+                self.assertNotIn("private", str(raised.exception))
+                route.unlink.assert_called_once_with(missing_ok=True)
+                run.assert_called_with("systemctl", "restart", "caddy.service")
 
     def test_secrets_survive_retry(self):
         from nextcloud import Nextcloud

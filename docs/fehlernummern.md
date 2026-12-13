@@ -201,7 +201,7 @@ Für einen Bericht genügen meist Fehlernummer, Version, Schritt, Modus und die 
 | AS-2037 | Paketvorgang fehlgeschlagen. |
 | AS-2038 | Paketdienst nicht erreichbar. Status erneut prüfen. |
 | AS-2039 | DNS-Namen wie cloud.home.arpa verwenden. |
-| AS-2040 | HTTPS-Konfiguration fehlgeschlagen. Domain und Port 443 prüfen. |
+| AS-2040 | HTTPS-Vorprüfung fehlgeschlagen. Bei älteren Artimes-Versionen auch Dienststart prüfen. Caddy 2.6.2 erwartet `basicauth`. Artimes aktualisieren und die Einrichtung fortsetzen. |
 | AS-2041 | Nextcloud verwendet nicht MariaDB. |
 | AS-2042 | Redis-Sperren fehlen. |
 | AS-2043 | Container fehlen oder sind nicht gesund. |
@@ -249,3 +249,5 @@ Für einen Bericht genügen meist Fehlernummer, Version, Schritt, Modus und die 
 | AS-2085 | Separaten DNS-Namen für Nextcloud verwenden. |
 | AS-2086 | Paket inzwischen geändert. Löschung gesperrt. |
 | AS-2087 | Kein unterbrochener Auftrag zur Wiederherstellung. |
+| AS-2088 | Caddy-Start nach erfolgreicher Vorprüfung fehlgeschlagen. Lokale Portbelegung mit `sudo ss -ltnp 'sport = :443'` und Dienstprotokoll mit `sudo journalctl -u caddy -n 40` prüfen. |
+| AS-2089 | Auch die Verwaltung ohne Nextcloud konnte nicht wieder gestartet werden. Auf dem Server `sudo systemctl status caddy` und das Dienstprotokoll prüfen. |

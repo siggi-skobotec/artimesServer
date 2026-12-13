@@ -11,7 +11,17 @@
 5. Bei **Erstinstallation ausstehend** unter **Technische Zugangsdaten** erneut authentifizieren. Auf `https://cloud.home.arpa` den vorgeschalteten Schutz mit `setup` und dem zugehörigen Passwort aus dem Report öffnen. Im Assistenten einen **eigenen Nextcloud-Administrator** anlegen. Werden technische Datenbankangaben verlangt, Installation anhalten und Image-Stand sowie Autokonfiguration prüfen.
 6. Der Zeitgeber prüft den Abschluss, richtet Hintergrundaufgaben, Office und AppAPI ein und entfernt den Einrichtungsschutz nach erfolgreicher Prüfung. Bei **Betriebsbereit** den Nextcloud-Login in einem neuen Browserfenster prüfen. Die technische Anmeldung ist dann entbehrlich.
 
-Bei einer öffentlichen Domain sind DNS, Erreichbarkeit, TLS und Zugriffsregeln separat zu prüfen. Nach Abschluss der Einrichtung kann Nextcloud unter dieser Domain öffentlich erreichbar sein. ArtimesServer ändert keine Routerfreigaben. Der Managementport bleibt separat zu schützen.
+### Endgültige Domain bereits im LAN verwenden
+
+Im lokalen DNS die gewünschte Domain direkt auf die LAN-Adresse des Servers legen. Caddy versucht für öffentliche Namen zuerst Let's Encrypt über TCP 443. Scheitert die Ausstellung, ist als [zweiter Aussteller](https://caddyserver.com/docs/caddyfile/directives/tls#issuers) die lokale Caddy-CA eingerichtet. Das kann beim ersten Aufruf etwas dauern. Bis zur öffentlichen Ausstellung müssen die Testgeräte der geprüften lokalen CA vertrauen.
+
+Für den späteren Internetbetrieb öffentliche A- und AAAA-Einträge sowie die Erreichbarkeit über TCP 443 prüfen. Beim nächsten Erneuerungsversuch erhält Let's Encrypt erneut Vorrang. Eine Änderung am Router löst keinen sofortigen Zertifikatswechsel aus. Auch bei einer späteren Störung kann wieder ein internes Zertifikat zum Einsatz kommen. Den Aussteller vor öffentlicher Nutzung kontrollieren.
+
+Die lokale CA begrenzt den Zugriff nicht auf das LAN. Nach Abschluss der Einrichtung kann Nextcloud unter dieser Domain öffentlich erreichbar sein. ArtimesServer ändert keine Routerfreigaben. Der Managementport bleibt separat zu schützen.
+
+### Einrichtung nach AS-2040 mit Caddy 2.6.2 fortsetzen
+
+Die ältere Vorlage enthielt die erst ab Caddy 2.8 verwendete [Schreibweise basic_auth](https://caddyserver.com/docs/caddyfile/directives/basic_auth). Die Vorprüfung verwarf die Nextcloud-Route. Deshalb sieht man im Journal eventuell nur den erfolgreichen Start der Verwaltung. Den korrigierten Stand [installieren](../README.md#aktualisieren), dann als admin unter **Docker → Nextcloud** mit erneutem Passwort **Wiederherstellung prüfen** wählen. Bei unterbrochener Ersteinrichtung mit bereits angelegten Containern und gewünschtem Betrieb führt die Aktion den Start fort. Das Paket nicht löschen. Bei unterbrochenen Updates gelten die Hinweise zur Wiederherstellung weiter unten.
 
 ## Aufbau und Quellstand
 
