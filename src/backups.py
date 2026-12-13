@@ -3,7 +3,7 @@
 # See NOTICE for attribution and LICENSE for the license terms.
 """Host-side streaming dumps with calendar retention. No backup container."""
 
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 from hashlib import file_digest
 import json
 import os
@@ -15,7 +15,6 @@ import uuid
 from docker_host import check, run
 import linux_storage as host
 from packages_host import timestamp, write
-from storage import StorageError
 
 
 def keep_names(rows: list) -> set:

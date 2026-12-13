@@ -551,7 +551,13 @@ class Interfaces(Isolated):
                             codes.append(str(item.value))
         catalog = (root / "docs/fehlernummern.md").read_text(encoding="utf-8")
         self.assertEqual(len(codes), len(set(codes)))
-        self.assertCountEqual(codes, re.findall(r"^\| AS-(\d+)", catalog, re.M))
+        # A package failure may be checked at several boundaries (restore,
+        # update, uninstall). Reuse its stable identifier across those paths.
+        package_codes = set()
+        for module in ("applications", "docker_host", "packages_host", "nextcloud", "backups", "checkpoints"):
+            source = (root / "src" / (module + ".py")).read_text(encoding="utf-8")
+            package_codes.update(re.findall(r"\[AS-(\d+)\]", source))
+        self.assertCountEqual(codes + sorted(package_codes), re.findall(r"^\| AS-(\d+)", catalog, re.M))
 
     def test_terminal_cancel_needs_explicit_confirmation(self):
         self.host.fail = "mount"

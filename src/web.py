@@ -289,7 +289,7 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
         try:
             if submitted:
                 fields = {k: request.forms.getunicode(k, "") for k in (
-                    "package", "action", "password", "confirm", "domain", "hour", "interval",
+                    "package", "action", "password", "confirm", "instance", "domain", "hour", "interval",
                     "threads", "level", "keep")}
                 for key in ("automatic", "scheduled"):
                     fields[key] = request.forms.get(key) == "yes"

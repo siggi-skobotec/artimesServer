@@ -462,6 +462,47 @@ class Browser(unittest.TestCase):
         self.assertIn("/dev/nvme0n1", self.body)
         self.assertFalse(self.preferences.exists())
 
+    def test_docker_admin_only_and_private_report(self):
+        # A normal page never calls the secret endpoint. Even a logged-in
+        # administrator must submit a CSRF-bound form and reauthenticate.
+        self.login("user")
+        token = self.token()
+        self.assertEqual(self.call("/docker"), 403)
+        self.storage.assert_not_called()
+        self.call("/logout", {"csrf": token})
+        self.login("admin")
+        from applications import DEFAULT
+        from packages_host import catalogue
+        item = dict(spec=catalogue()["nextcloud"], config=DEFAULT,
+                    record=dict(installed=True, retained=True, state="Betriebsbereit"))
+        status = dict(active=True, installed=True, running=False, root="/sim", used=0, ram=0,
+                      version="test", compose="test", packages=[item], error="")
+        def fake(operation, **fields):
+            self.assertEqual(operation, "apps")
+            if fields["action"] == "status":
+                return status
+            if fields["password"] != "synthetic":
+                raise web.StorageError("Admin-Passwort falsch")
+            return {"marker": "demo-private"}
+        self.storage.side_effect = fake
+        self.assertEqual(self.call("/docker"), 200)
+        self.assertNotIn("demo-private", self.body)
+        form = dict(package="nextcloud", action="report", password="wrong", csrf=self.token())
+        self.assertEqual(self.call("/docker", dict(form, csrf="invalid")), 403)
+        self.call("/docker", form)
+        self.assertNotIn("demo-private", self.body)
+        self.assertIn("Admin-Passwort falsch", self.body)
+        form["password"] = "synthetic"
+        self.assertEqual(self.call("/docker", form), 200)
+        self.assertIn("attachment", self.headers["content-disposition"])
+        self.assertEqual(self.headers["cache-control"], "no-store")
+        self.assertIn("demo-private", self.body)
+        self.call("/docker", dict(form, action="reveal"))
+        self.assertIn("private.js", self.body)
+        self.assertIn("demo-private", self.body)
+        self.call("/docker")
+        self.assertNotIn("demo-private", self.body)
+
     def test_partition_bars_and_system_first(self):
         # Put a USB disk first in discovery order and give its filesystem
         # a different size from its partition to check the denominator.

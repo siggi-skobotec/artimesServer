@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +22,13 @@ CHECK = (CHECK.replace("EUID", "TEST_UID")
          .replace("[[ -d /run/systemd/system ]]", "[[ -d tests ]]")
          .replace("/opt/artimes", "tests/absent-base")
          .replace("/etc/artimes", "tests/absent-conf")
+         .replace("/etc/docker", "tests/absent-docker")
+         .replace("/etc/containerd", "tests/absent-runtime")
+         .replace("/var/lib/docker", "tests/absent-images")
+         .replace("/var/lib/containerd", "tests/absent-layers")
+         .replace("/run/docker.sock", "tests/absent-docker-socket")
+         .replace("/run/containerd", "tests/absent-runtime-socket")
+         .replace("/etc/apt", "tests/absent-apt")
          .replace("/var/lib/artimes-web", "tests/absent-web-state")
          .replace("/var/lib/artimes-storage", "tests/absent-storage")
          .replace("/etc/caddy", "tests/absent-caddy")
@@ -66,7 +74,7 @@ class Installer(unittest.TestCase):
                               errors="replace", timeout=15, capture_output=True)
 
     def test_syntax(self):
-        for file in ("install.sh", "src/artimesctl", "tests/lab.sh"):
+        for file in ("install.sh", "src/artimesctl", "tests/lab.sh", "tests/restore-lab.sh"):
             subprocess.run([BASH, "-n", file], cwd=ROOT, check=True)
 
     def test_default_only_checks(self):
@@ -78,6 +86,45 @@ class Installer(unittest.TestCase):
         self.assertIn("Vorprüfung ohne Installation", result.stdout)
         self.assertNotIn("[1/6]", result.stdout)
         self.assertNotIn("\x1b", result.stdout)
+
+    def test_runtime_interlocks_precede_apt(self):
+        # Stop exactly at the simulated Docker package installation. All
+        # destinations are temporary, including repository and key files.
+        definitions = SCRIPT.split('\nparse_arguments "$@"', 1)[0]
+        definitions = definitions.replace("/etc/apt", "$lab/apt")
+        scenario = r"""
+lab="$LAB"
+units="$lab/units"
+base="$lab/base"
+etc="$lab/etc"
+mkdir -p "$base" "$etc" "$units" "$lab/apt/sources.list.d"
+dpkg() { echo amd64; }
+install() { mkdir -p "$4"; }
+chmod() { return 0; }
+installed() { return 1; }
+systemctl() { [[ $1 == daemon-reload ]]; }
+curl() { touch "$6"; }
+gpg() { echo "fpr:::::::::9DC858229FC7DD38854AE2D88D81803C0EBFCD88:"; }
+apt-get() {
+    for service in docker.socket docker.service containerd.service; do
+        file="$units/$service.d/10-artimes-runtime.conf"
+        grep -q '^ConditionPathExists=/etc/artimes/docker-pool.json' "$file"
+        grep -q '^ExecStartPre=.*docker_host.py' "$file"
+    done
+    [[ ! -e $etc/docker-pool.json ]]
+    if [[ $1 == install ]]; then
+        echo "startup blocked before Docker install"
+        exit 0
+    fi
+}
+prepare_docker
+"""
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+            result = subprocess.run([BASH, "--noprofile", "--norc", "-s"], cwd=ROOT,
+                                    input=definitions+scenario, encoding="utf-8", capture_output=True,
+                                    timeout=15, env=dict(os.environ, LAB=Path(tmp).relative_to(ROOT).as_posix()))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("startup blocked", result.stdout)
 
     def test_failed_account_setup(self):
         # Use the actual EXIT trap with a simulated account failure. The
@@ -148,7 +195,9 @@ show_completion
         self.assertEqual(len(names), len(flat))
         self.assertTrue({"artimesctl", "cli.py", "daemon.py", "web.py", "dashboard.tpl",
                          "style.css", "deploy.py", "storage.py", "linux_storage.py", "storage.tpl", "pools.tpl",
-                         "requirements.txt", "artimes-rctrl.service", "artimes-caddy.conf", "https_config.py",
+                         "applications.py", "packages_host.py", "docker_host.py", "nextcloud.py", "nextcloud.json",
+                         "docker.tpl", "private.js", "artimes-packages.timer", "artimes-packages.service",
+                         "backups.py", "checkpoints.py", "requirements.txt", "artimes-rctrl.service", "artimes-caddy.conf", "https_config.py",
                          "artimes-web.service", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"} <= flat)
 
     def compare_revisions(self, relation, mode="--install"):

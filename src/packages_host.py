@@ -10,13 +10,11 @@ from pathlib import Path
 import platform
 import re
 import secrets
-import shutil
 
 from docker_host import GIB, check, run, validate
 from storage import StorageError, atomic
 
 HERE = Path(__file__).resolve().parent
-PROJECT = "artimes-nextcloud"
 DOCKER = ("docker", "--host", "unix:///run/docker.sock")
 
 
@@ -55,6 +53,14 @@ def architecture() -> str:
 def memory() -> int:
     for line in Path("/proc/meminfo").read_text().splitlines():
         if line.startswith("MemTotal:"):
+            return int(line.split()[1]) * 1024
+    return 0
+
+
+def available_memory() -> int:
+    """Include reclaimable cache in the kernel's estimate of usable RAM."""
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        if line.startswith("MemAvailable:"):
             return int(line.split()[1]) * 1024
     return 0
 
@@ -108,6 +114,7 @@ class Package:
         """Reserve a new path only after the owner nonce is durable on SYSTEM."""
         self.guard(self.spec["freeGiB"] * GIB)
         check(memory() >= self.spec["ramGiB"] * GIB, "[AS-2025] Zu wenig Arbeitsspeicher.")
+        check(available_memory() >= 3 * GIB, "[AS-2084] Weniger als 3 GiB RAM verfügbar.")
         private(self.base.parent)
         if not self.record.get("owner"):
             check(not self.base.exists(), "[AS-2026] Fremdes Anwendungsverzeichnis.")
@@ -148,7 +155,9 @@ class Package:
         """A project name alone is not proof of ownership of existing containers."""
         selector = "label=com.docker.compose.project=" + self.project
         for kind in ("container", "network"):
-            ids = run(*DOCKER, kind, "ls", "-q", "--filter", selector).splitlines()
+            # Compose can recreate stopped containers too.
+            listing = "-aq" if kind == "container" else "-q"
+            ids = run(*DOCKER, kind, "ls", listing, "--filter", selector).splitlines()
             for value in ids:
                 field = ".Config.Labels" if kind == "container" else ".Labels"
                 raw = run(*DOCKER, kind, "inspect", "--format", "{{json "+field+"}}", value)
@@ -156,9 +165,11 @@ class Package:
                 check(labels.get("artimes.owner") == self.record["owner"],
                       "[AS-2080] Fremdes Compose-Projekt gleichen Namens.")
         networks = run(*DOCKER, "network", "ls", "--format", "{{.Name}}").splitlines()
-        if self.spec["network"] in networks:
+        for network in (self.spec["network"], self.project + "_backend"):
+            if network not in networks:
+                continue
             labels = json.loads(run(*DOCKER, "network", "inspect", "--format",
-                                    "{{json .Labels}}", self.spec["network"])) or {}
+                                    "{{json .Labels}}", network)) or {}
             check(labels.get("artimes.owner") == self.record["owner"],
                   "[AS-2081] Docker-Netzwerk bereits belegt.")
 

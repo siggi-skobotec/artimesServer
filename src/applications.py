@@ -5,6 +5,7 @@
 
 from copy import deepcopy
 from datetime import datetime
+from hashlib import sha256
 import json
 import logging
 from pathlib import Path
@@ -14,7 +15,7 @@ from threading import RLock, Thread
 import docker_host as runtime
 from docker_host import check, run
 import linux_storage as host
-from packages_host import catalogue, memory, timestamp, write
+from packages_host import available_memory, catalogue, memory, timestamp, write
 from storage import StorageError
 
 ACTIONS = ("install", "start", "stop", "restart", "check", "update", "dump",
@@ -67,9 +68,15 @@ class Controller:
         with self.lock:
             records = deepcopy(self.records)
         result = dict(installed=bool(shutil.which("docker")), active=False, error="",
-                      version="", compose="", running=self.running, packages=[], ram=memory())
+                      version="", compose="", running=self.running, packages=[], ram=memory(),
+                      available=available_memory())
         for spec in self.catalog.values():
             record = records.get(spec["id"], {})
+            # Templates need to know whether retained data exist, never the
+            # private ownership nonce or internal recovery identifiers.
+            if record.get("owner"):
+                record["retained"] = True
+                record["instance"] = sha256(record["owner"].encode()).hexdigest()
             result["packages"].append(dict(spec=spec, record=record, config=record.get("settings", DEFAULT)))
         try:
             if result["installed"]:
@@ -81,6 +88,9 @@ class Controller:
             result.update(pool=pool["name"], root=str(root), free=usage.free, used=usage.used)
             if result["active"]:
                 result["count"] = len(run("docker", "ps", "-q").splitlines())
+                # The engine reports image/container/cache usage separately
+                # from application bind mounts. Shared layers are not additive.
+                result["storage"] = run("docker", "system", "df", "--format", "{{.Type}} · {{.Size}}")
                 for item in result["packages"]:
                     record = item["record"]
                     if record.get("owner") and not self.running:
@@ -89,6 +99,10 @@ class Controller:
                         item.update(pkg.details())
         except (StorageError, ValueError, OSError, KeyError) as error:
             result["error"] = str(error) if isinstance(error, StorageError) else "[AS-2030] Paketstatus nicht lesbar."
+        for item in result["packages"]:
+            item["record"].pop("owner", None)
+            if "root" not in result and item["record"].get("installed"):
+                item["record"]["state"] = "Storage nicht verfügbar"
         return result
 
     def dispatch(self, uid, request, authenticate):
@@ -114,6 +128,10 @@ class Controller:
                 pool = runtime.select(self.manager.state)
                 record = self.records.setdefault(key, dict(state="Nicht installiert", settings=DEFAULT.copy()))
                 spec = self.catalog[key]
+                if action == "purge":
+                    check(record.get("owner") and request.get("instance") ==
+                          sha256(record["owner"].encode()).hexdigest(),
+                          "[AS-2086] Paket inzwischen geändert. Löschung gesperrt.")
                 if action in PRIVATE:
                     root = runtime.validate(pool, 0)
                     pkg = self.package(spec, pool, root, record)
@@ -145,14 +163,18 @@ class Controller:
         try:
             root = runtime.activate(pool)
             pkg = self.package(spec, pool, root, record)
-            if action == "tick":
-                action = pkg.due(datetime.now())
-                if not action:
-                    return
+            # Only activate the runtime for an empty catalogue entry. Even
+            # read-only Compose queries must use a verified project.
+            if action == "tick" and not record.get("installed"):
+                return
             if action != "install":
                 pkg.guard()
                 pkg.owned()
                 pkg.check_project()
+            if action == "tick":
+                action = pkg.due(datetime.now())
+                if not action:
+                    return
             pkg.allowed(action)
             record.update(operation=action, error="", started=timestamp())
             self.save()
@@ -163,7 +185,7 @@ class Controller:
             # Do not log subprocess arguments, tracebacks or generated secrets.
             message = str(error) if isinstance(error, StorageError) else "[AS-2037] Paketvorgang fehlgeschlagen."
             logging.error("Paket %s · %s · %s", spec["id"], action, message)
-            if action in ("dump", "check"):
+            if action in ("dump", "check") or (action == "update" and not record.get("updating")):
                 record["state"] = previous
             elif record.get("operation"):
                 record.update(state="Fehler", interrupted=action)

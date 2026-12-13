@@ -3,13 +3,12 @@
 # See NOTICE for attribution and LICENSE for the license terms.
 """Official Nextcloud Apache package. All persistent state lives in one subvolume."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
 import re
 import secrets
-import time
 
 from docker_host import check, run, GIB
 from https_config import valid_name
@@ -102,6 +101,9 @@ def site(domain: str, ports: dict, password_hash="") -> str:
     lines = ["https://" + name + " {"]
     if name.endswith((".home.arpa", ".internal")):
         lines.append("    tls internal")
+        # A local DNS name alone is not an access boundary. Enforce LAN
+        # source addresses even if a router forwards the HTTPS listener.
+        lines.extend(["    @outside not remote_ip private_ranges", "    respond @outside 403"])
     if password_hash:
         lines.extend(["    basic_auth {", "        setup " + password_hash,
                       "    }", "    request_header -Authorization"])
@@ -129,9 +131,18 @@ class Nextcloud(Package):
     def install(self, domain):
         self.step("Voraussetzungen und Speicher prüfen")
         name = domain_name(self.record.get("domain") or domain)
+        management = Path("/etc/artimes/domain")
+        if management.is_file():
+            check(name != management.read_text().strip().lower(),
+                  "[AS-2085] Separaten DNS-Namen für Nextcloud verwenden.")
         self.record.update(domain=name, state="Installation läuft", url="https://"+name)
         self.prepare()
         self.check_project()
+        # A partial removal must not be mistaken for a fresh installation.
+        if self.record.get("configured"):
+            check((self.state / "html/config/config.php").is_file()
+                  and (self.state / "database/mysql").is_dir(),
+                  "[AS-2082] Bestehende Datenbank oder Nextcloud-Konfiguration fehlt.")
         self.step("Technische Zugangsdaten prüfen")
         self.credentials()
         if not (self.state / "deployment.json").exists():
@@ -145,7 +156,10 @@ class Nextcloud(Package):
         self.step("Nextcloud vorbereiten")
         self.up("cloud")
         self.record.update(installed=True, desired=True)
-        if self.installed():
+        if self.record.get("configured"):
+            # Reinstalling retained files must preserve user configuration.
+            self.reopen()
+        elif self.installed():
             self.configure()
         else:
             self.publish("setup")
@@ -165,7 +179,13 @@ class Nextcloud(Package):
         write(self.state / "compose.json", config)
         write(self.state / "manifest.json", self.spec)
         self.compose("config", "--quiet")
-        write(self.state / "deployment.json", dict(images=images, domain=self.record["domain"],
+        versions = {}
+        for service, image in images.items():
+            env = json.loads(run(*DOCKER, "image", "inspect", image))[0]["Config"].get("Env", [])
+            versions[service] = [v for v in env if v.split("=")[0] in
+                                 ("NEXTCLOUD_VERSION", "MARIADB_VERSION", "REDIS_VERSION")]
+        write(self.state / "deployment.json", dict(images=images, versions=versions,
+              tags=self.spec["images"], domain=self.record["domain"],
               version=self.spec["version"], created=timestamp()))
 
     def publish(self, mode: str):
@@ -214,7 +234,12 @@ class Nextcloud(Package):
                 self.occ("app:install", name, timeout=600)
         # Keep server-side WOPI traffic on the isolated network. Browsers
         # only see the public HTTPS address supplied by Caddy.
-        self.occ("config:system:set", "trusted_domains", "1", "--value=cloud")
+        # Preserve the administrator's original domain and custom entries.
+        domains = self.occ("config:system:get", "trusted_domains").splitlines()
+        for value in (self.record["domain"], "cloud"):
+            if value not in domains:
+                self.occ("config:system:set", "trusted_domains", str(len(domains)), "--value="+value)
+                domains.append(value)
         self.occ("config:system:set", "allow_local_remote_servers", "--type=boolean", "--value=true")
         self.occ("richdocuments:activate-config", "--wopi-url=http://office:9980",
                  "--callback-url=http://cloud")
@@ -233,8 +258,9 @@ class Nextcloud(Package):
                          stdin=self.secret("harp")+"\n")
         self.up("cron")
         self.health()
-        self.publish("ready")
         self.record.update(state=READY, configured=True, desired=True)
+        self.save()
+        self.publish("ready")
 
     def health(self):
         """Container liveness alone is insufficient to reopen the proxy."""
@@ -294,8 +320,12 @@ class Nextcloud(Package):
     def allowed(self, action):
         """Refuse implicit restarts and retries of an unfinished migration."""
         r = self.record
+        if r.get("interrupted") == "purge":
+            raise StorageError("[AS-2083] Löschung unterbrochen. Verbliebene Daten am Server prüfen.")
         if r.get("pending") or r.get("interrupted") in ("update", "recover"):
             check(action == "recover", "[AS-2068] Wiederherstellung vor weiteren Aktionen prüfen.")
+        elif action == "recover":
+            check(r.get("interrupted"), "[AS-2087] Kein unterbrochener Auftrag zur Wiederherstellung.")
         elif action == "install":
             check(not r.get("installed"), "[AS-2069] Bereits installiert.")
         elif action in ("dump", "check", "update"):
@@ -398,7 +428,7 @@ class Nextcloud(Package):
             self.save()
             raise
 
-    def reopen(self):
+    def reopen(self, publish=True):
         # The proxy stays closed until migrations and functional checks pass.
         self.up("db", "redis")
         self.up("cloud", "office", "harp")
@@ -409,7 +439,8 @@ class Nextcloud(Package):
             self.occ("maintenance:mode", "--off")
         self.up("cron")
         self.health()
-        self.publish("ready")
+        if publish:
+            self.publish("ready")
         self.record.update(desired=True, state=READY)
 
     def update(self, only_check):
@@ -427,7 +458,8 @@ class Nextcloud(Package):
         if only_check or not changed:
             return
         self.step("Schreibzugriffe und Cron anhalten")
-        r["state"] = "Update läuft"
+        r.update(state="Update läuft", updating=True)
+        self.save()
         self.publish("off")
         self.compose("stop", "cron", timeout=180)
         self.occ("maintenance:mode", "--on")
@@ -446,13 +478,15 @@ class Nextcloud(Package):
             self.occ("maintenance:mode", "--off")
             if apps:
                 self.occ("app:update", "--all", timeout=1200)
-            self.reopen()
+            self.reopen(publish=False)
         except Exception:
             self.restore()
             return
         r.setdefault("points", []).append(point)
-        r.update(pending=None, protected_dump=None, update=False, interrupted="", operation="")
+        r.update(pending=None, protected_dump=None, update=False, interrupted="", operation="", updating=False)
         self.save()
+        # Only expose new writes after committing the successful checkpoint.
+        self.publish("ready")
         checkpoints.prune(self)
 
     def restore(self):
@@ -462,9 +496,12 @@ class Nextcloud(Package):
         self.publish("off")
         checkpoints.rollback(self)
         self.record.setdefault("points", []).append(self.record["pending"])
-        self.record.update(pending=None, update=True)
+        self.record.update(pending=None, update=True, updating=False)
         self.record["settings"]["automatic"] = False
         self.record["warning"] = "Update fehlgeschlagen. Vorherigen Stand wiederhergestellt. Automatik pausiert."
+        self.record.update(interrupted="", operation="")
+        self.save()
+        self.publish("ready")
 
     def details(self):
         from backups import list_dumps
@@ -482,6 +519,20 @@ class Nextcloud(Package):
                     result["next"] = when.strftime("%d.%m.%Y %H:%M")
                     break
         result.update(containers=self.containers(), external=self.external())
+        # ExApps are observational only. A matching name is a hint, never a
+        # grant of ownership for an update, stop or delete operation.
+        result["exapps"] = []
+        for cid in result["external"]:
+            name = run(*DOCKER, "inspect", "--format", "{{.Name}}", cid).lstrip("/")
+            if name.startswith("nc_app_"):
+                result["exapps"].append(name)
+        result["external_volumes"] = [v for v in run(*DOCKER, "volume", "ls", "-q").splitlines()
+                                      if v.startswith("nc_app_")]
+        result["deployment"] = self.deployment()
+        # Use the actual runtime status, not just the presence of a container.
+        for row in result["containers"]:
+            row["restarts"] = int(run(*DOCKER, "inspect", "--format", "{{.RestartCount}}", row["ID"]))
+        result["snapshot_bytes"] = int(run("du", "-s", "-B1", str(self.base / "snapshots")).split()[0])
         ids = [row["ID"] for row in result["containers"] if row["State"] == "running"]
         if ids:
             stats = run(*DOCKER, "stats", "--no-stream", "--no-trunc", "--format", "{{json .}}", *ids)

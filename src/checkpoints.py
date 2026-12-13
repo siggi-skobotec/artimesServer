@@ -3,14 +3,12 @@
 # See NOTICE for attribution and LICENSE for the license terms.
 """Single-subvolume checkpoints. The runtime store is never snapshotted."""
 
-import json
 from pathlib import Path
 import re
 import uuid
 
 from docker_host import check, run
 from packages_host import timestamp
-from storage import StorageError
 
 
 def identifier(path: Path) -> str:
@@ -86,7 +84,7 @@ def rollback(pkg):
     pkg.record.update(state_uuid=identifier(pkg.state), failed_tree=identifier(failed))
     pkg.save()
     pkg.ensure_images()
-    pkg.reopen()
+    pkg.reopen(publish=False)
 
 
 def prune(pkg):

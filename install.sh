@@ -514,8 +514,14 @@ check_docker() {
         fi
     done
 
+    for path in "$base/.docker-owned" "$etc/containerd-exclusive" "$etc/docker-pool.json"; do
+        reject_link "$path"
+    done
     if [[ -f $base/.docker-owned ]]; then
         check_owner "$base/.docker-owned"
+        # A local data-root or runtime override can conflict with the pool
+        # arguments even on a previously managed installation.
+        [[ ! -e /etc/docker/daemon.json ]] || fail "Lokale daemon.json prüfen. Keine automatische Übernahme."
         return
     fi
     for package in docker-ce docker-ce-cli containerd.io docker-compose-plugin; do
@@ -530,6 +536,8 @@ check_docker() {
         [[ ! -e $path ]] || fail "Fremder Docker-Bestand: $path"
     done
     for unit in docker.service docker.socket containerd.service; do
+        reject_link "$units/$unit.d"
+        [[ ! -e $units/$unit.d ]] || fail "Bestehende Docker-Diensterweiterungen prüfen: $unit"
         if systemctl cat "$unit" >/dev/null 2>&1; then
             fail "Bestehende Unit: $unit"
         fi
@@ -550,7 +558,11 @@ prepare_docker() {
     for unit in docker.service docker.socket containerd.service; do
         folder="$units/$unit.d"
         reject_link "$folder"
-        install -d -m 755 "$folder"
+        if [[ -d $folder ]]; then
+            safe_dir "$folder"
+        else
+            install -d -m 755 "$folder"
+        fi
         guard="$folder/10-artimes-runtime.conf"
         reject_link "$guard"
         section=Service
@@ -581,9 +593,12 @@ ExecStartPre=/opt/artimes/current/.venv/bin/python -EsB /opt/artimes/current/doc
         key=/etc/apt/keyrings/artimes-docker.asc
         source=/etc/apt/sources.list.d/artimes-docker.sources
         reject_link "$key"
+        reject_link "$key.tmp"
         reject_link "$source"
         if [[ ! -s $key ]]; then
             curl -fsS --proto '=https' https://download.docker.com/linux/ubuntu/gpg -o "$key.tmp"
+            fingerprint=$(gpg --batch --show-keys --with-colons "$key.tmp" | awk -F: '$1=="fpr" && !seen++ {print $10}')
+            [[ $fingerprint == 9DC858229FC7DD38854AE2D88D81803C0EBFCD88 ]] || fail "Ungültiger Docker-Schlüssel"
             mv -T "$key.tmp" "$key"
         fi
         fingerprint=$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr" && !seen++ {print $10}')
@@ -605,6 +620,11 @@ Signed-By: $key"
         apt-get install -y --no-install-recommends "${missing_docker[@]}"
     fi
     touch "$etc/containerd-exclusive"
+    local compose_version
+    compose_version=$(docker compose version --short) || fail "Docker Compose Plugin fehlt"
+    # Compose 5 retains the modern plugin interface. Require gw_priority.
+    compose_version=${compose_version#v}
+    dpkg --compare-versions "$compose_version" ge 2.33.1 || fail "Docker Compose mindestens 2.33.1 erforderlich"
     if [[ ! -e $etc/docker-pool.json ]]; then
         systemctl disable docker.service docker.socket containerd.service
     fi

@@ -1,4 +1,4 @@
-# Fehlernummern der Speicherverwaltung
+# Fehlernummern der Speicherverwaltung und Serverpakete und Serverpakete und Serverpakete und Serverpakete
 
 Die Nummer bezeichnet die Fehlerart. Die Auftrags-ID im Protokoll bezeichnet den einzelnen Vorgang. Bestehende Nummern bleiben auch bei geänderten Meldungstexten vergeben. Für neue Fehler eine freie Nummer und einen Eintrag in dieser Liste ergänzen. Die Auslassungspunkte stehen für Angaben des jeweiligen Servers.
 
@@ -157,3 +157,95 @@ Für einen Bericht genügen meist Fehlernummer, Version, Schritt, Modus und die 
 | AS-1902 | Antwort auf eine Aktion fehlt. Vor weiteren Aktionen den Auftragsstatus prüfen. |
 | AS-1903 | Speicherstatus nicht verfügbar. Verbindung zum Verwaltungsdienst prüfen. |
 | AS-1904 | Geräteübersicht unvollständig. Systemprotokoll prüfen. |
+
+## Docker und Serverpakete
+
+| Nummer | Bedeutung |
+|---|---|
+| AS-2001 | … nicht verfügbar oder Zeitlimit erreicht. |
+| AS-2002 | … fehlgeschlagen (Code …). |
+| AS-2003 | Bitte genau einen Speicherpool mit DOCKER einrichten. |
+| AS-2004 | Ungültiger Docker-Mountpoint. |
+| AS-2005 | Docker-Pool geändert. Automatische Migration gesperrt. |
+| AS-2006 | Docker-Mount fehlt. |
+| AS-2007 | Verlinkter Docker-Speicherpfad. |
+| AS-2008 | Docker-Pool ist schreibgeschützt. |
+| AS-2009 | Zu wenig freier Speicher im Docker-Pool. |
+| AS-2010 | Docker bleibt während der Speicherwartung gesperrt. |
+| AS-2011 | Docker-Startkonfiguration weicht ab. |
+| AS-2012 | Docker nicht eingerichtet. |
+| AS-2013 | Unsichere Docker-Dienstkonfiguration. |
+| AS-2014 | Fremde Docker-Dienstkonfiguration. |
+| AS-2015 | Unerwarteter Docker-Speicherpfad oder Treiber. |
+| AS-2016 | containerd verwendet einen anderen Pfad. |
+| AS-2017 | Unbekannte Paketdefinition. |
+| AS-2018 | Verlinkter Paketpfad. |
+| AS-2019 | Paketpfad muss privat sein. |
+| AS-2020 | Architektur nicht unterstützt. |
+| AS-2021 | Image nicht freigegeben. |
+| AS-2022 | Architektur von … ungeeignet. |
+| AS-2023 | Kein eindeutiger Digest für …. |
+| AS-2024 | Docker-Pool gewechselt. |
+| AS-2025 | Zu wenig Arbeitsspeicher. |
+| AS-2026 | Fremdes Anwendungsverzeichnis. |
+| AS-2027 | Paketbesitz unklar. Keine Änderungen. |
+| AS-2028 | Ungültiger Zeitplan oder Kompressionswert. |
+| AS-2029 | Vorgang unterbrochen. Zustand prüfen. |
+| AS-2030 | Paketstatus nicht lesbar. |
+| AS-2031 | Nur der lokale Zeitgeber darf diese Aktion starten. |
+| AS-2032 | Unbekannte Paketaktion. |
+| AS-2033 | Unbekanntes Serverpaket. |
+| AS-2034 | Löschbestätigung fehlt. |
+| AS-2035 | Wartung oder Paketauftrag läuft. |
+| AS-2036 | Domain ungültig. |
+| AS-2037 | Paketvorgang fehlgeschlagen. |
+| AS-2038 | Paketdienst nicht erreichbar. Status erneut prüfen. |
+| AS-2039 | DNS-Namen wie cloud.home.arpa verwenden. |
+| AS-2040 | HTTPS-Konfiguration fehlgeschlagen. Domain und Port 443 prüfen. |
+| AS-2041 | Nextcloud verwendet nicht MariaDB. |
+| AS-2042 | Redis-Sperren fehlen. |
+| AS-2043 | Container fehlen oder sind nicht gesund. |
+| AS-2044 | Nextcloud ist nicht bereit. |
+| AS-2045 | HaRP-Registrierung fehlt. |
+| AS-2046 | Secret fehlt oder ist verlinkt. |
+| AS-2047 | Zugangsdaten fehlen. Sicherung erforderlich. |
+| AS-2048 | Ungültiges Secret. |
+| AS-2049 | Secret-Konfiguration weicht ab. |
+| AS-2050 | Verlinktes Sicherungsverzeichnis. |
+| AS-2051 | Verlinkte Sicherungsmetadaten. |
+| AS-2052 | Ungültiger Sicherungsname. |
+| AS-2053 | Datenbankexport oder Kompression fehlgeschlagen. |
+| AS-2054 | Datenbankname ungültig. |
+| AS-2055 | Nichttransaktionale Tabellen. Sicherung angehalten. |
+| AS-2056 | Fremde Datei am Sicherungslink. |
+| AS-2057 | Subvolume fehlt oder ist verlinkt. |
+| AS-2058 | Subvolume-UUID fehlt. |
+| AS-2059 | Verschachteltes Subvolume im Paket. Wiederherstellung nicht eindeutig. |
+| AS-2060 | Ungültiger Snapshot-Pfad. |
+| AS-2061 | Wiederherstellungspunkt verändert. |
+| AS-2062 | ExApps oder weitere Container vorhanden. |
+| AS-2063 | Paket läuft noch. |
+| AS-2064 | Paket-Subvolume geändert. |
+| AS-2065 | Snapshot-Ziel belegt. |
+| AS-2066 | Wiederherstellung bereits begonnen. |
+| AS-2067 | Wiederherstellung unvollständig. |
+| AS-2068 | Wiederherstellung vor weiteren Aktionen prüfen. |
+| AS-2069 | Bereits installiert. |
+| AS-2070 | Paket ist nicht betriebsbereit. |
+| AS-2071 | Paket nicht installiert. |
+| AS-2072 | Kein sicherer Rücksetzpunkt. Manuelle Prüfung erforderlich. |
+| AS-2073 | Datenbankmigration ausstehend. |
+| AS-2074 | Wiederherstellungsdaten erfordern manuelle Prüfung. |
+| AS-2075 | Fremde Paketdateien. Löschen gesperrt. |
+| AS-2076 | Image-Version nicht eindeutig. |
+| AS-2077 | Versionssprung gesperrt. |
+| AS-2078 | MariaDB-Reihenwechsel gesperrt. |
+| AS-2079 | Vorhandener Anwendungsstand fehlt. |
+| AS-2080 | Fremdes Compose-Projekt gleichen Namens. |
+| AS-2081 | Docker-Netzwerk bereits belegt. |
+| AS-2082 | Bestehende Datenbank oder Nextcloud-Konfiguration fehlt. |
+| AS-2083 | Löschung unterbrochen. Verbliebene Daten am Server prüfen. |
+| AS-2084 | Weniger als 3 GiB RAM verfügbar. |
+| AS-2085 | Separaten DNS-Namen für Nextcloud verwenden. |
+| AS-2086 | Paket inzwischen geändert. Löschung gesperrt. |
+| AS-2087 | Kein unterbrochener Auftrag zur Wiederherstellung. |

@@ -220,6 +220,104 @@ class Updates(unittest.TestCase):
 
     def test_interrupted_update_blocks_restart(self):
         pkg = self.package()
+        with self.assertRaisesRegex(StorageError, "AS-2087"):
+            pkg.allowed("recover")
         pkg.record["interrupted"] = "update"
+        pkg.allowed("recover")
         with self.assertRaises(StorageError):
             pkg.allowed("start")
+
+class FailurePaths(unittest.TestCase):
+    def test_pool_full_readonly_and_changed(self):
+        from types import SimpleNamespace
+        pool = dict(mounts={"DOCKER":"/srv/docker/demo"}, uuid="test")
+        with (patch.object(runtime.host, "verify"), patch.object(Path, "is_mount", return_value=True),
+              patch.object(Path, "exists", return_value=False), patch.object(Path, "is_symlink", return_value=False),
+              patch("docker_host.os.statvfs", create=True) as flags,
+              patch("docker_host.os.ST_RDONLY", 1, create=True),
+              patch("docker_host.shutil.disk_usage", return_value=SimpleNamespace(free=0))):
+            flags.return_value = SimpleNamespace(f_flag=1)
+            with self.assertRaisesRegex(StorageError, "AS-2008"):
+                runtime.validate(pool)
+            flags.return_value = SimpleNamespace(f_flag=0)
+            with self.assertRaisesRegex(StorageError, "AS-2009"):
+                runtime.validate(pool)
+            with patch.object(Path, "exists", return_value=True), patch.object(Path, "read_bytes", return_value=b"{}"):
+                with self.assertRaisesRegex(StorageError, "AS-2005"):
+                    runtime.validate(pool)
+
+    def test_foreign_compose_resources_stop_remove(self):
+        from packages_host import Package, catalogue
+        pkg = Package(catalogue()["nextcloud"], {}, Path("/sim"), dict(owner="ours"), None)
+        with patch("packages_host.run", side_effect=["other", "{}"]), self.assertRaisesRegex(StorageError, "AS-2080"):
+            pkg.check_project()
+
+    def test_interrupted_worker_and_global_lock(self):
+        from applications import Controller
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+            journal = Path(tmp)/"packages.json"
+            journal.write_text(json.dumps(dict(nextcloud=dict(operation="update"))))
+            manager = SimpleNamespace(directory=Path(tmp), busy=lambda: True)
+            control = Controller(manager)
+            self.assertEqual(control.records["nextcloud"]["interrupted"], "update")
+            with patch("applications.host.acquire") as lease, self.assertRaisesRegex(StorageError, "AS-2035"):
+                control.dispatch(0, dict(action="install", package="nextcloud"), None)
+            lease.assert_not_called()
+
+    def test_no_pool_never_contacts_engine(self):
+        from applications import Controller
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+            manager = SimpleNamespace(directory=Path(tmp), busy=lambda: False, state=dict(pools=[]))
+            control = Controller(manager)
+            with patch("applications.runtime.activate") as engine:
+                self.assertEqual(control.dispatch(0, dict(action="tick",package="nextcloud"), None), {})
+                engine.assert_not_called()
+
+    def test_password_never_in_failed_command(self):
+        import subprocess
+        sample = "test-fixture-not-a-credential"
+        failure = subprocess.CompletedProcess(["docker"], 1, sample, sample)
+        with patch("docker_host.subprocess.run", return_value=failure), self.assertRaises(StorageError) as error:
+            runtime.run("docker", sample, stdin=sample)
+        self.assertNotIn(sample, str(error.exception))
+
+    def test_registry_unavailable(self):
+        from packages_host import catalogue, resolve_images
+        with (patch("packages_host.architecture", return_value="amd64"),
+              patch("packages_host.run", side_effect=StorageError("offline")), self.assertRaises(StorageError)):
+            resolve_images(catalogue()["nextcloud"])
+
+    def test_setup_only_after_database_and_redis(self):
+        from nextcloud import Nextcloud
+        from packages_host import catalogue
+        pkg = Nextcloud(catalogue()["nextcloud"], {}, Path("/sim"), {}, lambda: None)
+        for method in ("prepare", "check_project", "credentials", "deploy", "step"):
+            self.enterContext(patch.object(pkg, method))
+        with (patch("nextcloud.resolve_images", return_value={}), patch.object(Path, "exists", return_value=False),
+              patch.object(pkg, "up", side_effect=StorageError("db unavailable")),
+              patch.object(pkg, "publish") as publish, self.assertRaises(StorageError)):
+            pkg.install("cloud.home.arpa")
+        publish.assert_not_called()
+
+    def test_no_unapproved_restore(self):
+        from nextcloud import Nextcloud
+        from packages_host import catalogue
+        pkg = Nextcloud(catalogue()["nextcloud"], {}, Path("/sim"), dict(interrupted="update"), None)
+        with self.assertRaisesRegex(StorageError, "AS-2072"):
+            pkg.perform("recover", "")
+
+    def test_purge_rejects_replaced_instance(self):
+        from applications import Controller
+        from types import SimpleNamespace
+        from contextlib import ExitStack
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+            pool = {"flags":["DOCKER"]}
+            manager = SimpleNamespace(directory=Path(tmp), busy=lambda: False, state=dict(pools=[pool]))
+            controller = Controller(manager)
+            controller.records["nextcloud"] = dict(owner="new", state="Gestoppt")
+            request = dict(action="purge", package="nextcloud", confirm="LÖSCHEN nextcloud", instance="old")
+            with patch("applications.host.acquire", return_value=ExitStack()), self.assertRaisesRegex(StorageError, "AS-2086"):
+                controller.dispatch(50, request, lambda password: None)
+            self.assertFalse(controller.running)

@@ -44,9 +44,10 @@
         <div><dt>Installierte Pakete</dt><dd>{{sum(bool(p['record'].get('installed')) for p in data['packages'])}}</dd></div>
       </dl>
       <details><summary>Technische Details</summary>
-        <p>{{data['version']}} · {{data['compose']}} · {{size(data['ram'])}} RAM</p>
+        <p>{{data['version']}} · {{data['compose']}} · {{size(data['ram'])}} RAM · {{size(data.get('available'))}} verfügbar</p>
         % if data.get('root'):
           <p>Pool belegt · {{size(data['used'])}}</p>
+          <pre class="scroll">{{data.get('storage','')}}</pre>
           % for folder in ('engine','containerd','applications'):
             <p>{{data['root']}}/{{folder}}</p>
           % end
@@ -86,11 +87,12 @@
           <form method="post" action="/docker" class="confirm">
             <input type="hidden" name="csrf" value="{{csrf}}">
             <input type="hidden" name="package" value="{{spec['id']}}">
-            % if not record.get('owner'):
+            <input type="hidden" name="instance" value="{{record.get('instance','')}}">
+            % if not record.get('retained'):
               <label>DNS-Name für Nextcloud · lokal zum Beispiel cloud.home.arpa
                 <input name="domain" value="cloud.home.arpa" required maxlength="253">
               </label>
-              <p>Den Namen im lokalen DNS auf diesen Server richten und die lokale Caddy-CA auf den Geräten installieren. Öffentliche Domains benötigen erreichbar konfiguriertes HTTPS auf Port 443.</p>
+              <p>Für den LAN-Betrieb den Namen im lokalen DNS auf diesen Server richten und dem Caddy-Stammzertifikat auf den Geräten vertrauen. Für eine öffentliche Domain muss Port 443 erreichbar sein.</p>
             % end
             <label>ArtimesServer-Passwort für admin
               <input type="password" name="password" autocomplete="current-password" required maxlength="256">
@@ -107,14 +109,14 @@
                 <button name="action" value="recover">Wiederherstellung prüfen</button>
               % end
             </div>
-            % if record.get('owner'):
+            % if record.get('retained'):
               <details><summary>Technische Zugangsdaten / vertrauliche Informationen</summary>
                 <p>Admin-Passwort oben erneut eingeben. Den Report sicher aufbewahren.</p>
                 <button name="action" value="reveal">60 Sekunden anzeigen</button>
                 <button name="action" value="report">Vertraulichen Report herunterladen</button>
               </details>
             % end
-            <details><summary>Automatische Updates · {{'aktiv' if cfg['automatic'] else 'aus'}} · {{cfg['hour']}} Uhr</summary>
+            <details><summary>{{'Automatische Updates' if record.get('installed') else 'Zeitplan nach Installation'}} · {{'um '+str(cfg['hour'])+' Uhr' if cfg['automatic'] else 'Updates aus'}}</summary>
               <label><input type="checkbox" name="automatic" value="yes" {{'checked' if cfg['automatic'] else ''}}> Automatisch aktualisieren</label>
               <label><input type="checkbox" name="scheduled" value="yes" {{'checked' if cfg['scheduled'] else ''}}> Datenbank automatisch sichern</label>
               <div class="grid">
@@ -124,7 +126,7 @@
               </div>
               <button name="action" value="configure">Zeitplan speichern</button>
             </details>
-            % if record.get('owner'):
+            % if record.get('retained'):
               <details><summary>Deinstallation</summary>
                 <button name="action" value="remove">Anwendung entfernen, Daten behalten</button>
                 <details><summary>Auch alle Paketdaten löschen</summary>
@@ -136,7 +138,8 @@
             % end
           </form>
         % end
-        <details><summary>Datenbanksicherungen · {{'aktiv' if cfg['scheduled'] else 'aus'}} · alle {{cfg['interval']}} Stunden</summary>
+        % if record.get('retained') or record.get('events'):
+        <details><summary>Datenbanksicherungen · {{'aktiv' if cfg['scheduled'] and record.get('desired') and record.get('configured') else 'inaktiv'}} · alle {{cfg['interval']}} Stunden</summary>
           <p>Letzter Versuch · {{record.get('attempt','—')}}<br>Letzter Erfolg · {{record.get('success','—')}}<br>Nächster Termin · {{item.get('next','—')}}</p>
           <p>{{len(item.get('dumps',[]))}} Sicherungen · {{size(item.get('bytes',0))}} · 6 aktuelle, 7 tägliche, 4 wöchentliche und 6 monatliche Stände</p>
           % for dump in item.get('dumps',[]):
@@ -144,11 +147,22 @@
           % end
         </details>
         <details><summary>Container und Ressourcen</summary>
+          <p>Wiederherstellungspunkte · {{size(item.get('snapshot_bytes'))}} vor Berücksichtigung geteilter Blöcke</p>
           % for c in item.get('containers',[]):
-            <p><b>{{c['Service']}}</b> · {{c['State']}} · {{c['Health'] or 'Kein Healthcheck'}}<br>{{c['Image']}} · {{c.get('resources','')}}</p>
+            <p><b>{{c['Service']}}</b> · {{c['State']}} · {{c['Health'] or 'Kein Healthcheck'}} · {{c.get('restarts',0)}} Neustarts<br>{{c['Image']}} · {{c.get('resources','')}}</p>
+            % if c['State'] == 'restarting' or c.get('restarts', 0) >= 3:
+              <p role="alert">Mehrfache Neustarts. Container und Protokoll prüfen.</p>
+            % end
+            % for version in item.get('deployment',{}).get('versions',{}).get(c['Service'],[]):
+              <p>{{version}}</p>
+            % end
           % end
           % if item.get('external'):
             <p>Weitere Container, einschließlich möglicher ExApps · {{', '.join(item['external'])}}</p>
+          % end
+          % if item.get('exapps') or item.get('external_volumes'):
+            <p>AppAPI-Kandidaten · {{', '.join(item['exapps'])}}</p>
+            <p>Separat zu sichernde Volumes · {{', '.join(item['external_volumes'])}}</p>
           % end
         </details>
         <details><summary>Protokoll</summary>
@@ -159,6 +173,7 @@
             <p>{{line}}</p>
           % end
         </details>
+        % end
       </section>
     % end
   % end
