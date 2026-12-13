@@ -81,3 +81,20 @@ class Access(unittest.TestCase):
         data["root"] = "/sim"
         data["used"] = 0
         self.assertIn("Installation bestätigen", page.render(data=data, csrf="token", message="", confidential="", size=str))
+
+class Compose(unittest.TestCase):
+    def test_isolation_and_wizard(self):
+        from nextcloud import compose_config
+        from packages_host import catalogue
+        spec = catalogue()["nextcloud"]
+        images = {k:k for k in spec["services"]}
+        services = compose_config(spec, Path("/sim"), images, "cloud.home.arpa")["services"]
+        for name, service in services.items():
+            for port in service.get("ports", []):
+                self.assertTrue(port.startswith("127.0.0.1:"))
+            if name in ("redis", "db", "cron"):
+                self.assertNotIn("ports", service)
+            self.assertEqual(service["restart"], "no")
+            self.assertEqual("docker.sock" in str(service), name == "harp")
+            self.assertNotIn("NEXTCLOUD_ADMIN_", str(service))
+        self.assertIn("MYSQL_DATABASE_FILE", services["cloud"]["environment"])

@@ -27,6 +27,7 @@ files=(
     src/packages_host.py packages/nextcloud/nextcloud.json src/applications.py
     systemd/artimes-packages.timer systemd/artimes-packages.service
     src/docker.tpl src/private.js
+    src/nextcloud.py
     src/docker_host.py
     src/storage.py src/linux_storage.py src/storage.tpl src/pools.tpl
     src/https_config.py src/web.py src/dashboard.tpl src/style.css
