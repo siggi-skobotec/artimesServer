@@ -2,582 +2,262 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* See NOTICE for attribution and LICENSE for the license terms. */
 
-/* Shared box model and page layout. */
-* {
-    box-sizing: border-box;
-}
-
-body {
-    margin: 0;
-    background: #f1f5f8;
-    color: #142d40;
-    font: 16px/1.5 system-ui,sans-serif;
-}
-
-.wrap {
-    width: min(1080px,92%);
-    margin: auto;
-}
-
-header {
-    background: #102e41;
-    color: white;
-    margin-bottom: 42px;
-}
-
-header .wrap,.line,.intro,header form,.legend {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-}
-
-header .wrap,.intro {
-    justify-content: space-between;
-}
-
-header .wrap {
-    padding: 18px 0;
-}
-
-header b {
-    font-size: 21px;
-    letter-spacing: -.6px;
-}
-
-header b i,header small {
-    color: #82ead8;
-    font-style: normal;
-}
-
-header span {
-    font-weight: 400;
-}
-
-main {
-    padding-bottom: 64px;
-}
-
-h1 {
-    font-size: clamp(28px,5vw,40px);
-    line-height: 1.15;
-    letter-spacing: -1px;
-    margin: 12px 0;
-}
-
-h2 {
-    font-size: 21px;
-    margin: 32px 0 12px;
-}
-
-section h2 {
-    margin: 6px 0;
-}
-
-p,dt {
-    color: #506677;
-}
-
-small {
-    color: #096d65;
-    letter-spacing: 1px;
-    font-weight: 700;
-    font-size: 12px;
-}
-
-section {
-    padding: 22px;
-    border: 1px solid #d5e0e6;
-    border-radius: 14px;
-    background: white;
-    margin: 16px 0;
-    overflow-wrap: anywhere;
-}
-
-.grid,dl {
-    display: grid;
-    grid-template-columns: repeat(auto-fit,minmax(min(224px,100%),1fr));
-    gap: 16px;
-}
-
-.grid section {
-    margin: 8px 0;
-}
-
-/* Matching chart scales allow a direct comparison. The percentage is
-   also printed in full so that color is never the only indicator. */
-.grid.usage {
-    grid-template-columns: repeat(auto-fit,minmax(min(320px,100%),1fr));
-}
-
-.usage .line {
-    justify-content: space-between;
-}
-
-.usage h2 {
-    font-size: 18px;
-}
-
-.usage .line strong {
-    margin-right: 0;
-    color: var(--chart);
-    font-size: 25px;
-    font-variant-numeric: tabular-nums;
-}
-
-#usage-cpu {
-    --chart: var(--used);
-}
-
-#usage-ram {
-    --chart: #6654b1;
-}
-
-.usage svg {
-    display: block;
-    width: 100%;
-    height: 64px;
-    margin: 12px 0 4px;
-    background: repeating-linear-gradient(to top,#dce5ef 0 1px,transparent 1px 25%);
-    fill: var(--chart);
-}
-
-.usage-detail,.usage-axis {
-    color: #506677;
-    font-size: 14px;
-}
-
-.usage-axis {
-    font-size: 12px;
-}
-
-label,dt {
-    display: block;
-    font-size: 14px;
-    font-weight: 600;
-}
-
-dd {
-    margin: 4px 0 0;
-    font-weight: 600;
-}
-
-input,button,a {
-    font: inherit;
-    border-radius: 8px;
-    padding: 10px 14px;
-}
-
-input {
-    width: 100%;
-    margin: 7px 0 18px;
-    border: 1px solid #afbfca;
-}
-
-button,a {
-    background: #006b62;
-    color: white;
-    border: 0;
-    cursor: pointer;
-    text-decoration: none;
-    display: inline-block;
-    font-weight: 600;
-}
-
-header button {
-    background: #244759;
-}
-
-progress {
-    width: 100%;
-    accent-color: var(--used);
-    height: 20px;
-    display: block;
-    margin: 10px 0;
-}
-
-/* Keep credentials in a narrow form on wide screens. */
-.login {
-    max-width: 440px;
-    margin: 10vh auto;
-    padding: 32px;
-}
-
-.login button {
-    width: 100%;
-}
-
-summary {
-    cursor: pointer;
-    font-weight: 600;
-    color: #07695e;
-    margin-top: 16px;
-}
-
-/* Scroll wide device tables inside their card. */
-.scroll {
-    overflow-x: auto;
-}
-
-table {
-    width: 100%;
-    border-collapse: collapse;
-    text-align: left;
-    font-size: 14px;
-}
-
-td,th {
-    padding: 10px;
-    border-bottom: 1px solid #dae2e7;
-}
-
-/* Match the health state names emitted by the inventory module. */
-.badge {
-    font-size: 13px;
-    border-radius: 6px;
-    padding: 5px 10px;
-    background: #edf2f7;
-}
-
-.line strong {
-    margin-right: auto;
-}
-
-.HEALTHY {
-    background: #c9f7e6;
-    color: #075745;
-}
-
-.system {
-    background: #dcf0ff;
-    color: #194e7d;
-}
-
-[role=alert] {
-    padding: 14px;
-    border-radius: 8px;
-}
-
-[role=alert],.CRITICAL,.FAILED {
-    color: #8f1721;
-    background: #ffe1e3;
-}
-
-.WARNING,.SMART_UNAVAILABLE {
-    background: #ffefcd;
-    color: #79410b;
-}
-
-/* View preferences are reversible and separate from device operations. */
-.hide-disk {
-    background: #edf2f7;
-    color: #295268;
-    padding: 6px 12px;
-    font-size: 14px;
-}
-
-.hide-disk:hover,.hide-disk:focus-visible {
-    background: #dce8f0;
-}
-
-.excluded form {
-    margin-top: 12px;
-}
-
-/* Keep missing readings available without competing with live alarms. */
-.measurements {
-    margin-top: 32px;
-    border-top: 1px solid #d5e0e6;
-}
-
-.measurements summary {
-    color: #506677;
-    font-size: 14px;
-    font-weight: 400;
-}
-
-/* Reduce spacing on small screens without hiding the logout action. */
-@media(max-width:600px) {
-
-    header small {
-        display: none;
-    }
-
-    .intro {
-        margin-bottom: 16px;
-    }
-
-    section {
-        padding: 16px;
-    }
-}
-
-/* Use the same color tokens for the legend, SVG fills and native meters. */
 :root {
-    --used: #2265ad;
-    --free: #bfddfa;
-    --other: #949fb4;
-    /* Selection and health colors are independent of storage usage. */
-    --selection: #087971;
+  color-scheme: dark;
+  --night: #10131b;
+  --panel: rgb(20 26 42 / 95%);
+  --raised: #23283b;
+  --brass: #c4996c;
+  --gold: #f8c07f;
+  --cream: #fae3b6;
+  --ink: #fff6e7;
+  --muted: #d4c7c4;
+  --focus: #b5ccff;
+  --ok: #96debf;
+  --warn: #ffcb75;
+  --error: #ffa098;
+  --rule: rgb(215 202 186 / 18%);
+  --frame: rgb(196 153 108 / 58%);
+  --start: 19vh;
+  --fade-from: 15vh;
+  --fade-to: calc(var(--start) - .4vh);
+  --nav-left: 2vw;
+  --nav-width: 13.5vw;
+  --stack-left: calc(50vw - 46vh);
+  --stack-right: calc(50vw - 40.5vh);
+  --gutter: clamp(14px, 1.8vh, 30px);
+  --inset: clamp(18px, 2.85vh, 46px);
+  --radius: clamp(7px, .95vh, 13px);
+  font: clamp(14px, 1.83vh, 23px)/1.44 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: var(--night);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-aspect-ratio: 5/3) {
+  :root { --nav-left: 2.5vw; --nav-width: 15.5vw; }
+}
+@media (max-aspect-ratio: 31/20) {
+  :root { --nav-left: 1.5vw; --nav-width: 16vw; }
+}
+* {box-sizing: border-box}
+html,body {height:100%;margin:0;overflow:hidden}
+body,h1,h2,h3,p,dl,dd,ul,li {margin:0;padding:0}
+button,input,select {font:inherit;color:inherit}
+button {border:0;background:transparent;padding:0;cursor:pointer}
+a {color:inherit;text-decoration:none}
+button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible,
+summary:focus-visible, [tabindex]:focus-visible {outline:2px solid var(--focus);outline-offset:3px}
+svg {display:block}
+.ico {width:1.26em;height:1.26em;flex:none;color:var(--gold)}
+.library {
+  position:fixed;inset:0;pointer-events:none;
+  background:var(--night) url("/artimes-bibliothek.png") center center / cover no-repeat;
 }
 
-.legend {
-    margin: 0 0 18px;
-    color: #385467;
-    font-size: 14px;
-    gap: 8px 18px;
+/* The second mask keeps the native scrollbar opaque at every offset. */
+#scroll {
+  position:fixed;inset:0;z-index:1;
+  overflow:auto;overflow-x:hidden;
+  scroll-padding-block: calc(var(--start) + .75rem) 2rem;
+  scrollbar-color: #b6926e rgb(16 19 27 / 70%);
+  scrollbar-width: thin;
+  --alpha: linear-gradient(to bottom,
+    transparent var(--fade-from),
+    rgb(0 0 0 / 14%) calc(var(--fade-from) + .85vh),
+    rgb(0 0 0 / 86%) calc(var(--fade-to) - .85vh),
+    #000 var(--fade-to));
+  -webkit-mask-image: var(--alpha),linear-gradient(#000,#000);
+  mask-image: var(--alpha),linear-gradient(#000,#000);
+  -webkit-mask-size: 100% 100%, 20px 100%;
+  mask-size: 100% 100%, 20px 100%;
+  -webkit-mask-position: top left,top right;
+  mask-position: top left,top right;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
 }
 
-.legend span {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
+/* Block clicks on clipped content without capturing wheel events outside main. */
+#scroll::before {
+  content:"";position:fixed;inset:0 20px auto 0;
+  height:var(--fade-to);z-index:2;pointer-events:auto;
+}
+#scroll:focus-visible {outline-offset:-3px}
+.stack {
+  position:relative;
+  margin-left:var(--stack-left);
+  width:calc(100vw - var(--stack-left) - var(--stack-right));
+  padding-block:var(--start) max(5vh,2.5rem);
+  display:flex;flex-direction:column;gap:var(--gutter);
+}
+@supports not ((mask-image:linear-gradient(transparent,black)) or (-webkit-mask-image:linear-gradient(transparent,black))) {
+  #scroll {top:var(--start);scroll-padding-top:.8rem}
+  .stack {padding-top:0}
+}
+.surface, .stack > :is(section, details, p, a, noscript) {
+  color:var(--ink);
+  background-color:var(--panel);
+  border:1px solid var(--frame);
+  border-radius:var(--radius);
+  box-shadow:0 4px 14px rgb(3 5 10 / 25%);
 }
 
-.legend i {
-    width: 18px;
-    height: 14px;
-    border-radius: 4px;
+.navigation {
+  position:fixed;top:var(--start);left:var(--nav-left);width:var(--nav-width);z-index:2;
+  max-height:calc(100vh - var(--start) - 2vh);
+  overflow:auto;scrollbar-width:thin;scrollbar-color:var(--brass) transparent;
+  padding:.48rem .46rem;
+  font-size:clamp(14px,1.77vh,22px);
+  background-color:rgb(17 22 35 / 96%);
+}
+.nav-link {
+  display:flex;gap:.78em;align-items:center;
+  text-align:left;width:100%;min-height:max(29px,4.03vh);
+  padding:.36em .74em;line-height:1.2;border-radius:4px;
+  overflow-wrap:anywhere;letter-spacing:.002em;
+}
+.nav-link .ico {width:1.23em;height:1.23em}
+.nav-link:hover {background:#fff6e711}
+.nav-link:focus-visible {outline-offset:-2px}
+.nav-link[aria-current] {
+  color:var(--cream);background:rgb(248 192 127 / 13%);
+  box-shadow:inset 3px 0 var(--gold);font-weight:600;
 }
 
-.used {
-    background: var(--used);
-    fill: var(--used);
+/* Only direct children are panels. Nested sections share their parent's
+   surface, and a missing heading consumes no space in the grid. */
+.stack > :is(section, details, p, a, noscript) {
+  min-width: 0;
+  flex: none;
+  padding: 1.28rem var(--inset);
+  overflow-wrap: anywhere;
 }
-
-.free {
-    background: var(--free);
-    fill: var(--free);
+.stack > section, form, .planner section, .pool, .setup-guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.05rem;
 }
-
-.other {
-    background: var(--other);
-    fill: var(--other);
+.stack > :is(p, a, details, .compact) {padding-block: 1.02rem}
+.stack > .private-report:not(:has(details[open]:not([hidden]))) {display:none}
+.navigation form {
+  margin: .45rem .7rem .2rem;
+  padding-top: .6rem;
+  border-top: 1px solid var(--rule);
+  gap: .35rem;
 }
-
-/* Hatching distinguishes absent data from a measured empty filesystem. */
-.unmeasured {
-    background: repeating-linear-gradient(135deg, #edf2f6 0 6px, #d7e1e9 6px 9px);
+.navigation button {background:none; color:var(--gold); padding:0; text-align:left}
+.navigation button:hover, main a:hover, summary:hover {color:var(--cream); text-decoration:underline}
+.panel-head, .line, .legend, .partition-label {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:.65rem .9rem;
 }
-
-.partition {
-    margin: 20px 0;
-    font-size: 14px;
+.panel-head, .partition-label, .usage .line {justify-content:space-between}
+.line > *, .grid > *, .metrics > * {min-width:0; max-width:100%}
+h1,h2,h3 {text-wrap:balance; font-weight:600}
+h1 {font-size:1.73rem; line-height:1.22; letter-spacing:-.032em}
+h2, .planner > summary {color:var(--cream); font-size:1.28rem; line-height:1.28; letter-spacing:-.015em}
+h3 {font-size:1.01rem}
+h2 .ico, summary .ico, .title-note .ico {display:inline-block; vertical-align:-.18em; margin-right:.45em; width:1.1em; height:1.1em}
+.title-note, small, dt, .usage-detail, .usage-axis, .partition-values, .pool-count, .legend {
+  font-size:.92rem;
+  color:var(--muted);
 }
-
-.partition-label {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 12px;
-    align-items: baseline;
+.title-note {margin-top:.31rem}
+main a, summary {color:var(--gold); font-weight:500; cursor:pointer}
+main a {font-size:.94rem}
+summary {list-style:none}
+summary::-webkit-details-marker {display:none}
+summary::after {
+  content:"";
+  display:inline-block;
+  vertical-align:-.18em;
+  width:1.1em;
+  height:1.1em;
+  margin-left:.4em;
+  background:currentColor;
+  mask:url("/chevron-right.svg") center / contain no-repeat;
 }
-
-.partition-values,.partition-label span {
-    color: #506677;
+details[open] > summary::after {transform:rotate(90deg)}
+details > :not(summary), .partition > *, .metrics h2, .usage-detail {margin-top:.55rem}
+details > p + p, .planner section + section, .stack > section:not(.grid) > section + section, .device {
+  border-top:1px solid var(--rule);
+  padding-top:.7rem;
 }
-
-.partition-label .usage {
-    margin-left: auto;
-    font-weight: 600;
-    color: var(--used);
+dl > div {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);
+  align-items:center;
+  gap:.8rem;
+  padding:.66rem 0;
 }
-
-/* Keep the pool name, redundancy and health readable on narrow displays.
-   The status stays at the right edge even when a long name wraps. */
-.pool-title h2 {
-    overflow-wrap: anywhere;
-    min-width: 0;
+dl > div + div {border-top:1px solid var(--rule)}
+dl > div:first-child {padding-top:0}
+dl > div:last-child {padding-bottom:0}
+dd {text-align:right}
+.stack > .grid, .grid, .pool-members, .metrics {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:1.2rem;
 }
-
-.pool-title b {
-    margin-left: auto;
+.metrics {grid-template-columns:repeat(3,minmax(0,1fr)); font-size:.92rem; color:var(--muted)}
+.metrics h2 {font-size:1.18rem; margin-block:.3rem; color:var(--ink)}
+.metrics small {font-size:.8rem}
+.usage h2 {font-size:1rem}
+.usage strong {font-size:1.3rem; font-weight:600}
+.usage svg {width:100%; height:3.6rem; fill:var(--gold); background:var(--raised); margin-block:.55rem}
+#usage-ram svg {fill:var(--focus)}
+.usage-axis {font-size:.82rem}
+input,select,button {border-radius:5px; max-width:100%}
+input,select {
+  display:block;
+  width:100%;
+  margin-top:.32rem;
+  background:var(--raised);
+  border:1px solid #87899a;
+  padding:.56em .75em;
+  line-height:1.3;
 }
-
-.pool-count,.pool-values {
-    font-size: 14px;
-    color: #506677;
+input[type=hidden] {display:none}
+input[type=checkbox] {display:inline-block; width:1em; height:1em; margin:0 .4em 0 0; accent-color:var(--gold); vertical-align:-.1em}
+input::placeholder {color:#b9bac6}
+button {background:var(--gold); color:var(--night); padding:.5em .9em; font-weight:600; justify-self:start}
+button:hover {background:var(--cream)}
+button:disabled {cursor:not-allowed; background:var(--muted)}
+.hide-disk {background:var(--raised); color:var(--gold); border:1px solid var(--frame)}
+.hide-disk:hover {background:var(--night)}
+.danger {background:var(--error)}
+.danger:hover {background:var(--ink)}
+.confirm [role=alert] {white-space:pre-line}
+.confirm [role=alert]::first-line {font-weight:700}
+.setup-guide ol {margin:0; padding-left:1.4rem}
+.setup-guide li + li {margin-top:.6rem}
+pre {white-space:pre-wrap; overflow-wrap:anywhere; margin:0; font-size:.9rem}
+div.scroll {overflow-x:auto}
+table {border-collapse:collapse; width:100%; font-size:.9rem}
+td,th {text-align:left; border-bottom:1px solid var(--rule); padding:.55em; white-space:nowrap}
+.badge, .member {font-weight:500; color:var(--muted); font-size:.93rem}
+.member {background:var(--raised); padding:.7rem; border-radius:5px}
+.system, [role=status] {color:var(--focus)}
+.HEALTHY, .metrics .HEALTHY {color:var(--ok)}
+.HEALTHY .ico {color:inherit}
+.WARNING, .SMART_UNAVAILABLE, .DISCONNECTED {color:var(--warn)}
+.stack [role=alert], .FAILED, .CRITICAL {color:var(--error)}
+[role=alert]::before {content:""; display:inline-block; width:1.1em; height:1.1em; vertical-align:-.15em; margin-right:.45em; background:currentColor; mask:url("/warning.svg") center / contain no-repeat}
+.parts, progress {display:block; width:100%; height:.55rem; border:0; border-radius:2px; overflow:hidden; background:var(--raised); accent-color:var(--gold)}
+progress {margin:.5rem 0}
+progress::-webkit-progress-bar {background:var(--raised)}
+progress::-webkit-progress-value {background:var(--gold)}
+progress::-moz-progress-bar {background:var(--gold)}
+.legend i {display:inline-block; width:.8em; height:.8em; margin-right:.35em; border-radius:2px}
+.used {background:var(--gold); fill:var(--gold)}
+.free {background:#59647c; fill:#59647c}
+.other {background:var(--focus); fill:var(--focus)}
+.unmeasured {background:repeating-linear-gradient(45deg,var(--raised) 0 5px,#59647c 5px 7px)}
+@media (max-width: 890px), (max-aspect-ratio: 7/5) {
+  :root {--nav-left:1vw; --nav-width:20vw; --stack-left:23vw; --stack-right:2vw; --inset:1rem}
+  .stack > .grid, .grid, .metrics, .pool-members {grid-template-columns:minmax(0,1fr)}
 }
-
-.pool-values {
-    margin-top: 18px;
-}
-
-.pool-values span {
-    color: var(--used);
-    font-weight: 700;
-}
-
-.pool .parts {
-    height: 18px;
-}
-
-.pool .unmeasured {
-    margin-top: 18px;
-}
-
-/* Preserve native checkbox semantics while giving read-only indicators
-   enough contrast. The editable controls retain their normal appearance. */
-.pool .purposes label {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-}
-
-.pool .purposes input[type=checkbox] {
-    appearance: none;
-    flex: none;
-    width: 18px;
-    height: 18px;
-    margin: 0;
-    padding: 0;
-    border: 2px solid #879aa8;
-    border-radius: 4px;
-    opacity: 1;
-}
-
-.pool .purposes input[type=checkbox]:checked {
-    background: var(--selection);
-    border-color: var(--selection);
-}
-
-.purposes input:checked::after {
-    content: "";
-    display: block;
-    width: 4px;
-    height: 9px;
-    margin-left: 4px;
-    border: solid white;
-    border-width: 0 2px 2px 0;
-    transform: rotate(45deg);
-}
-
-/* A drive's SMART result and the pool's mount status are independent.
-   Use the dashboard health palette, retaining the state as visible text. */
-.pool-members {
-    display: grid;
-    grid-template-columns: repeat(auto-fit,minmax(min(210px,100%),1fr));
-    gap: 12px;
-    margin-top: 16px;
-}
-
-.member {
-    padding: 12px 16px;
-    border-radius: 10px;
-}
-
-.member.UNKNOWN {
-    background: #edf2f7;
-    color: #435969;
-}
-
-.member.DISCONNECTED {
-    background: #ffe1e3;
-    color: #8f1721;
-}
-
-.member span {
-    font-weight: 600;
-    font-size: 13px;
-}
-
-.pool summary {
-    border-top: 1px solid #dae2e7;
-    padding-top: 12px;
-    font-size: 14px;
-}
-
-.pool h3 {
-    font-size: 16px;
-    margin-bottom: 6px;
-}
-
-.pool details p {
-    font-size: 14px;
-    margin: 6px 0;
-}
-
-.planner > summary {
-    padding: 14px 18px;
-    border: 1px solid #c8d8df;
-    border-radius: 12px;
-    background: white;
-}
-
-/* Keep the editor distinct from the final destructive confirmation. */
-.storage select {
-    display: block;
-    width: 100%;
-    padding: 10px;
-    margin: 7px 0 18px;
-    border: 1px solid #afbfca;
-    border-radius: 8px;
-    background: white;
-    font: inherit;
-}
-
-.storage .grid {
-    margin-top: 20px;
-}
-
-.storage input[type=checkbox] {
-    width: auto;
-    margin: 6px;
-    accent-color: var(--selection);
-}
-
-.storage .device {
-    border-top: 1px solid #dae2e7;
-    padding: 12px 0;
-}
-
-/* Keep the one-time setup instructions distinct from red error messages. */
-.setup-guide {
-    background: #eef6ff;
-    border-left: 4px solid var(--used);
-    border-radius: 8px;
-    padding: 14px 18px;
-    margin-bottom: 18px;
-}
-
-.setup-guide ol {
-    padding-left: 22px;
-}
-
-.setup-guide li + li {
-    margin-top: 6px;
-}
-
-.confirm [role=alert] {
-    white-space: pre-line;
-}
-
-.confirm [role=alert]::first-line {
-    font-weight: 750;
-}
-
-.confirm input[type=password] {
-    max-width: 32rem;
-    display: block;
-}
-
-.confirm label + label {
-    margin-top: 20px;
-}
-
-/* Grid gaps already separate fields. Keep paired inputs on one baseline. */
-.confirm .grid label + label {
-    margin-top: 0;
-}
-
-.confirm .danger {
-    background: #982633;
-}
-
-.parts {
-    display: block;
-    width: 100%;
-    height: 26px;
-    border-radius: 7px;
-    margin: 7px 0;
-    overflow: hidden;
+@media (forced-colors:active) {
+  .nav-link[aria-current] {outline:1px solid Highlight}
 }

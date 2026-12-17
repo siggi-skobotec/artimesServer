@@ -1,29 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG) -->
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- See NOTICE for attribution and LICENSE for the license terms. -->
-<!doctype html>
-<html lang="de">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ArtimesServer · Speicherverwaltung</title>
-  <link rel="stylesheet" href="/style.css">
-</head>
-<body>
-<header>
-  <div class="wrap">
-    <b><i>▥</i> Artimes<span>Server</span></b>
-    <div class="line"><a href="/docker">Docker</a><a href="/">Zur Übersicht</a></div>
-  </div>
-</header>
-<main class="wrap storage">
-  <div class="intro">
-    <div>
-      <small>ADMIN · BTRFS</small>
-      <h1>Speicherverwaltung</h1>
-    </div>
-    <a href="/storage">Status aktualisieren ↻</a>
-  </div>
+% rebase('layout.tpl', role='admin', active='/storage', title='Speicherverwaltung', note='ADMIN · BTRFS', script=None)
   % if message:
     <p role="alert">{{message}}</p>
   % end
@@ -76,7 +54,7 @@
           </details>
         % end
         <details>
-          <summary>Protokoll · {{job['id']}}</summary>
+          <summary><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#log"></use></svg>Protokoll · {{job['id']}}</summary>
           % for stamp,phase,text in job['log']:
             <p>{{phase}} · {{text}}</p>
           % end
@@ -116,7 +94,7 @@
             % end
           % end
           % for flag,path in pool['mounts'].items():
-            <p>{{flag}} · @{{flag.lower()}} → {{path}}</p>
+            <p>{{flag}} · @{{flag.lower()}} · {{path}}</p>
           % end
         % end
         <form method="post" action="/storage">
@@ -186,6 +164,3 @@
       </details>
     % end
   % end
-</main>
-</body>
-</html>

@@ -1,23 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG) -->
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- See NOTICE for attribution and LICENSE for the license terms. -->
-<!doctype html>
-<html lang="de">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DDNS &amp; HTTPS · ArtimesServer</title>
-  <link rel="stylesheet" href="/style.css">
-</head>
-<body>
-<header><div class="wrap"><b>Artimes<span>Server</span></b>
-  <div class="line"><a href="/docker">Docker</a><a href="/">Zur Übersicht</a></div>
-</div></header>
-<main class="wrap storage">
-  <div class="intro">
-    <div><small>ADMIN · NEXTCLOUD</small><h1>DDNS &amp; HTTPS</h1></div>
-    <a href="/ddns">Status aktualisieren ↻</a>
-  </div>
+% rebase('layout.tpl', role='admin', active='/ddns', title='DDNS & HTTPS', note='ADMIN · NEXTCLOUD', script=None)
   % if message:
     <p role="alert">{{message}}</p>
     <a href="/ddns">Zurück zu DDNS</a>
@@ -119,6 +103,3 @@
       </section>
     % end
   % end
-</main>
-</body>
-</html>

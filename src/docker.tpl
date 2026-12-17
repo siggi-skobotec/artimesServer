@@ -1,28 +1,12 @@
 <!-- SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG) -->
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- See NOTICE for attribution and LICENSE for the license terms. -->
-<!doctype html>
-<html lang="de">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Docker · ArtimesServer</title>
-  <link rel="stylesheet" href="/style.css">
-  % if confidential:
-    <script defer src="/private.js"></script>
-  % end
-</head>
-<body>
-<header><div class="wrap"><b>Artimes<span>Server</span></b>
-  <div class="line"><a href="/ddns">DDNS &amp; HTTPS</a><a href="/storage">Speicher verwalten</a><a href="/">Zur Übersicht</a></div>
-</div></header>
-<main class="wrap storage">
-  <div class="intro"><h1>Docker</h1><a href="/docker">Status aktualisieren ↻</a></div>
+% rebase('layout.tpl', role='admin', active='/docker', title='Docker', note='', script='/private.js' if confidential else None)
   % if message:
     <p role="alert">{{message}}</p>
   % end
   % if confidential:
-    <section>
+    <section class="private-report">
       <details id="private" open hidden>
         <summary>Vertraulicher Installationsreport · 60 Sekunden sichtbar</summary>
         <pre class="scroll">{{confidential}}</pre>
@@ -34,7 +18,7 @@
       <p role="alert">{{data['error']}}</p>
     % end
     <section>
-      <div class="line"><strong>Docker Engine</strong>
+      <div class="line"><h2><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#cube"></use></svg>Docker Engine</h2>
         <b class="badge {{'HEALTHY' if data['active'] else 'UNKNOWN'}}">{{'Aktiv' if data['active'] else 'Inaktiv' if data['installed'] else 'Nicht installiert'}}</b>
       </div>
       <dl>
@@ -58,8 +42,17 @@
       <!-- Restic runs only during a job. A stopped service is normal here. -->
       % backup = data['backup']
       % job, schedule = backup['record'], backup['schedule']
+      % if job.get('installed'):
+        <section class="compact" aria-label="Letzte Sicherung">
+          <div class="line">
+            <svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#shield"></use></svg>
+            <strong>Letzte Sicherung</strong>
+            <span>{{job.get('success', 'Noch keine')}}</span>
+          </div>
+        </section>
+      % end
       <section>
-        <div class="line"><strong>DATA-Sicherung · Restic</strong>
+        <div class="line"><h2><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#shield"></use></svg>DATA-Sicherung · Restic</h2>
           <b class="badge">{{job.get('state', 'Nicht eingerichtet')}}</b>
         </div>
         <p>Alle Dateien aus DATA werden verschlüsselt und versioniert. Die Sicherung behält 7 tägliche, 4 wöchentliche und 12 monatliche Stände. Ältere Stände werden automatisch aufgeräumt.</p>
@@ -68,7 +61,6 @@
           <div><dt>DATA-Quellen</dt><dd>{{', '.join(backup['sources']) or 'Keine'}}</dd></div>
           % if job.get('installed'):
             <div><dt>BACKUP-Ziel</dt><dd>{{job['name']}}</dd></div>
-            <div><dt>Letzte Sicherung</dt><dd>{{job.get('success', 'Noch keine')}}</dd></div>
             <div><dt>Gesicherte Dateien</dt><dd>{{job.get('files', '–')}} · {{size(job.get('bytes'))}}</dd></div>
             % for db in job.get('databases', []):
               <div><dt>Letzter gesicherter SQL-Dump · {{db['name']}}</dt><dd>{{size(db['size'])}} · {{db['time']}}</dd></div>
@@ -139,7 +131,7 @@
     % for item in data['packages']:
       % spec,record,cfg = item['spec'],item['record'],item['config']
       <section>
-        <div class="line"><strong>{{spec['name']}}</strong>
+        <div class="line"><h2><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#cube"></use></svg>{{spec['name']}}</h2>
           <b class="badge">{{record.get('state','Nicht installiert')}}</b>
         </div>
         <p>{{spec['description']}}</p>
@@ -174,11 +166,11 @@
               <li>Legen Sie anschließend im Nextcloud-Assistenten Ihr eigenes Administratorkonto an.</li>
             </ol>
             % if record.get('url') and record.get('installed'):
-              <a href="{{record['url']}}" target="_blank" rel="noopener">Nextcloud-Einrichtung starten ↗</a>
+              <a href="{{record['url']}}" target="_blank" rel="noopener">Nextcloud-Einrichtung starten</a>
             % end
           </aside>
         % elif record.get('url') and record.get('installed'):
-          <a href="{{record['url']}}" target="_blank" rel="noopener">Anwendung öffnen ↗</a>
+          <a href="{{record['url']}}" target="_blank" rel="noopener">Anwendung öffnen</a>
         % end
         % if record.get('update'):
           <p>Aktualisierung verfügbar</p>
@@ -218,7 +210,7 @@
                 <button name="action" value="report">Vertraulichen Report herunterladen</button>
               </details>
             % end
-            <details><summary>{{'Automatische Updates' if record.get('installed') else 'Zeitplan nach Installation'}} · {{'um '+str(cfg['hour'])+' Uhr' if cfg['automatic'] else 'Updates aus'}}</summary>
+            <details><summary><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#time"></use></svg>{{'Automatische Updates' if record.get('installed') else 'Zeitplan nach Installation'}} · {{'um '+str(cfg['hour'])+' Uhr' if cfg['automatic'] else 'Updates aus'}}</summary>
               <label><input type="checkbox" name="automatic" value="yes" {{'checked' if cfg['automatic'] else ''}}> Automatisch aktualisieren</label>
               <label><input type="checkbox" name="scheduled" value="yes" {{'checked' if cfg['scheduled'] else ''}}> Datenbank automatisch sichern</label>
               <div class="grid">
@@ -241,14 +233,14 @@
           </form>
         % end
         % if record.get('retained') or record.get('events'):
-        <details><summary>Datenbanksicherungen · {{'aktiv' if cfg['scheduled'] and record.get('desired') and record.get('configured') else 'inaktiv'}} · alle {{cfg['interval']}} Stunden</summary>
+        <details><summary><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#disk"></use></svg>Datenbanksicherungen · {{'aktiv' if cfg['scheduled'] and record.get('desired') and record.get('configured') else 'inaktiv'}} · alle {{cfg['interval']}} Stunden</summary>
           <p>Letzter Versuch · {{record.get('attempt','—')}}<br>Letzter Erfolg · {{record.get('success','—')}}<br>Nächster Termin · {{item.get('next','—')}}</p>
           <p>{{len(item.get('dumps',[]))}} Sicherungen · {{size(item.get('bytes',0))}} · 6 aktuelle, 7 tägliche, 4 wöchentliche und 6 monatliche Stände</p>
           % for dump in item.get('dumps',[]):
             <p>{{dump['time']}} · {{size(dump['size'])}} · {{dump['status']}}</p>
           % end
         </details>
-        <details><summary>Container und Ressourcen</summary>
+        <details><summary><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#cube"></use></svg>Container und Ressourcen</summary>
           <p>Wiederherstellungspunkte · {{size(item.get('snapshot_bytes'))}} vor Berücksichtigung geteilter Blöcke</p>
           % for c in item.get('containers',[]):
             <p><b>{{c['Service']}}</b> · {{c['State']}} · {{c['Health'] or 'Kein Healthcheck'}} · {{c.get('restarts',0)}} Neustarts<br>{{c['Image']}} · {{c.get('resources','')}}</p>
@@ -274,7 +266,7 @@
             <p>Separat zu sichernde Volumes · {{', '.join(item['external_volumes'])}}</p>
           % end
         </details>
-        <details><summary>Protokoll</summary>
+        <details><summary><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#log"></use></svg>Protokoll</summary>
           % for date,step in reversed(record.get('events',[])):
             <p>{{date}} · {{step}}</p>
           % end
@@ -286,6 +278,3 @@
       </section>
     % end
   % end
-</main>
-</body>
-</html>

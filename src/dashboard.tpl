@@ -1,36 +1,8 @@
 <!-- SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG) -->
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- See NOTICE for attribution and LICENSE for the license terms. -->
-<!doctype html>
-<html lang="de">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>ArtimesServer · {{problem[1] if problem else ('Übersicht' if role else 'Anmeldung')}}</title>
-    <link rel="stylesheet" href="/style.css">
-    % if role and report and not problem:
-      <script defer src="/usage.js"></script>
-    % end
-  </head>
-  <body>
+% rebase('layout.tpl', title=problem[1] if problem else ('Übersicht' if role else 'Anmeldung'), active='/', script='/usage.js' if role and report and not problem else None)
 
-    <!-- Both forms use a session token, including the anonymous login form. -->
-    <header>
-      <div class="wrap">
-        <b><i>▥</i> Artimes<span>Server</span></b>
-        % if role:
-          <form action="/logout" method="post">
-            <input type="hidden" name="csrf" value="{{csrf}}">
-            <small>{{role.upper()}}</small> <button>Abmelden</button>
-          </form>
-        % elif problem:
-          <small>HTTP {{problem[0]}}</small>
-        % else:
-          <small>ANMELDUNG</small>
-        % end
-      </div>
-    </header>
-    <main class="wrap">
       % if message and not problem:
         <p role="alert">{{message}}</p>
       % end
@@ -54,7 +26,7 @@
             </label>
             <label>Passwort<input type="password" name="password" autocomplete="current-password" maxlength="256" required>
             </label>
-            <button>Zur Übersicht →</button>
+            <button>Zur Übersicht</button>
           </form>
         </section>
 
@@ -67,21 +39,14 @@
         % unknown = states.count('UNKNOWN')
         % unavailable = states.count('SMART_UNAVAILABLE')
         % root = report['root']
-        <div class="intro">
-          <div>
-            <small>SYSTEMÜBERSICHT · LESEZUGRIFF</small>
-            <h1>{{report['host'] if admin else 'Mein Server'}}</h1>
-            <p>Stand {{report['timestamp']}} · UTC</p>
+        <section>
+          <div class="panel-head">
+            <div>
+              <h1>{{report['host'] if admin else 'Mein Server'}}</h1>
+              <p class="title-note">Systemübersicht · Lesezugriff · <svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#clock"></use></svg>Stand {{report['timestamp']}} · UTC</p>
+            </div>
+            <a href="/">Aktualisieren</a>
           </div>
-          <div class="line">
-            % if admin:
-              <a href="/storage">Speicher verwalten</a>
-              <a href="/docker">Docker</a>
-              <a href="/ddns">DDNS &amp; HTTPS</a>
-            % end
-            <a href="/">Aktualisieren ↻</a>
-          </div>
-        </div>
         % if urgent:
           <p role="alert">{{urgent}} Laufwerk(e) mit Warnung oder Fehler. Datensicherung und Zustand prüfen.</p>
         % end
@@ -90,10 +55,10 @@
         % end
 
         <!-- Common overview for both roles. Missing values remain distinct from zero. -->
-        <div class="grid">
+        <div class="metrics">
           <section>
             <small>VERWALTUNG</small>
-            <h2>Erreichbar</h2>Version {{report['version']}} · {{report['revision'][:12]}}</section>
+            <h2 class="HEALTHY"><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#check"></use></svg>Erreichbar</h2>Version {{report['version']}} · {{report['revision'][:12]}}</section>
           <section>
             <small>SYSTEMDATEISYSTEM</small>
             <h2>{{size(root['free'])}} frei</h2>
@@ -109,8 +74,9 @@
             % end
           </section>
         </div>
+        </section>
         <!-- Both roles see only host-wide totals. The charts start empty. -->
-        <div class="grid usage">
+        <section class="grid usage" aria-label="Live-Auslastung">
           % for key,title in [('cpu','CPU-Auslastung'),('ram','RAM-Auslastung')]:
             <section id="usage-{{key}}">
               <div class="line">
@@ -122,7 +88,7 @@
               <div class="line usage-axis"><span>Vor 60 s</span><span>Jetzt</span></div>
             </section>
           % end
-        </div>
+        </section>
         <noscript>Für die Live-Auslastung bitte JavaScript aktivieren.</noscript>
         % if admin:
 
@@ -143,11 +109,12 @@
             </dl>
           </section>
           % if report['cards']:
-            <h2>Speicherpools</h2>
+            <section><h2>Speicherpools</h2>
             % include('pools.tpl', pools=report['cards'])
+            </section>
           % end
           % if report['volumes']:
-            <h2>Logische Speicher &amp; Verbünde</h2>
+            <section><h2>Logische Speicher &amp; Verbünde</h2>
           % end
           % for v in report['volumes']:
             <section>
@@ -169,7 +136,11 @@
             </section>
           % end
 
-          <h2 id="disks">Physische Datenträger</h2>
+          % if report['volumes']:
+            </section>
+          % end
+          <section id="disks">
+          <h2>Physische Datenträger</h2>
           <!-- Each bar represents one filesystem, independent of partition size. -->
           <div class="legend" aria-label="Legende zur Speicherbelegung">
             <strong>Belegung</strong>
@@ -192,6 +163,7 @@
               % end
             </details>
           % end
+          </section>
           % for d in report['physical']:
             % h = d['health']
             % parts = [p for p in d.get('children',[]) if p['type']=='part']
@@ -327,7 +299,7 @@
              warnings belong above the overview cards. -->
         % if unknown or issues:
           <details class="measurements">
-            <summary>Unvollständige Messwerte</summary>
+            <summary><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#info"></use></svg>Unvollständige Messwerte</summary>
             % if unknown:
               <p>Laufwerke mit unbekanntem Zustand: {{unknown}}</p>
             % end
@@ -341,6 +313,3 @@
           </details>
         % end
       % end
-    </main>
-  </body>
-</html>

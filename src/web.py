@@ -246,7 +246,7 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
         # verify it, while withholding the referrer from other sites.
         response.set_header("Referrer-Policy", "same-origin")
         response.set_header("Content-Security-Policy",
-                            "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
+                            "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; "
                             "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 
     def current():
@@ -485,6 +485,19 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
                                    message=message, size=size, flags=FLAGS, modes=PROFILES,
                                    disk_caption=disk_caption, filesystem_usage=filesystem_usage,
                                    editing=submitted or "draft" in entry)
+
+    # Register only these bundled resources. Bind each path at registration
+    # so a request can never name another file in the release directory.
+    def register_asset(name: str, mime: str) -> None:
+        @app.get("/" + name)
+        def desktop_asset():
+            response.content_type = mime
+            return (HERE / name).read_bytes()
+
+    register_asset("artimes-bibliothek.png", "image/png")
+    register_asset("layout.js", "text/javascript")
+    for icon_file in ("artimes-icons.svg", "warning.svg", "chevron-right.svg"):
+        register_asset(icon_file, "image/svg+xml")
 
     @app.get("/style.css")
     def stylesheet():
