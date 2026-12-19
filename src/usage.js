@@ -4,77 +4,92 @@
 
 "use strict";
 
-// Keep one minute in this tab only. Each slot spans two seconds and uses
-// the same 0–100 % scale, even when the server is almost idle.
-const interval = 2000;
-
-function chart(id) {
-    const card = document.getElementById(id);
-    const graph = card.querySelector("svg");
-    const bars = [];
-    for (let i = 0; i < 30; i++) {
-        const bar = document.createElementNS(graph.namespaceURI, "rect");
-        bar.setAttribute("x", i * 10 + 1);
-        bar.setAttribute("width", 8);
-        bar.setAttribute("rx", 1.5);
-        graph.append(bar);
-        bars.push(bar);
-    }
-
-    const history = [];
-    return (value, detail) => {
-        const valid = Number.isFinite(value) && value >= 0 && value <= 100;
-        card.querySelector("strong").textContent = valid ? percentage.format(value / 100) : "–";
-        card.querySelector(".usage-detail").textContent = detail || "Messwert nicht verfügbar";
-
-        const now = performance.now();
-        if (valid) history.push({time: now, value});
-        while (history.length && now - history[0].time >= 30 * interval) history.shift();
-
-        // Leave gaps for missed samples. A measured zero has a thin baseline.
-        for (const bar of bars) bar.setAttribute("height", 0);
-        for (const sample of history) {
-            const index = 29 - Math.round((now - sample.time) / interval);
-            if (index < 0) continue;
-            const height = Math.max(1, sample.value * 0.6);
-            bars[index].setAttribute("height", height);
-            bars[index].setAttribute("y", 60 - height);
-        }
-    };
+// The daemon supplies observations. Browser clocks never age samples or
+// turn a missing interval into a zero reading.
+let range = "60m";
+let pending;
+function rect(svg, x, y, width, height, style, text) {
+    const node = document.createElementNS(svg.namespaceURI, "rect");
+    for (const [k,v] of Object.entries({x,y,width,height,class:style})) node.setAttribute(k,v);
+    const title = document.createElementNS(svg.namespaceURI,"title");
+    title.textContent = text;
+    node.append(title);
+    svg.append(node);
 }
 
-const cpu = chart("usage-cpu");
-const ram = chart("usage-ram");
-let pending = false;
-let timer;
+function draw(key, data) {
+    const card = document.getElementById("usage-"+key);
+    const bar = card.querySelector(".range");
+    const graph = card.querySelector(".history");
+    const step = range === "60m" ? 15 : 300;
+    const count = step === 15 ? 240 : 288;
+    const current = data.current?.[key];
+    const valid = Number.isFinite(current);
+    const pct = n => percentage.format(n / 100);
+    card.querySelector("strong").textContent = valid ? pct(current) : "–";
+    card.querySelector(".usage-axis span").textContent = step === 15 ? "Vor 60 min" : "Vor 24 h";
+    const detail = card.querySelector(".usage-detail");
+    detail.textContent = valid ? "Über alle CPU-Kerne" : "Messwert nicht verfügbar";
+    if (valid && key === "ram") {
+        const gib = bytes => measurement.format(bytes / 1073741824) + " GiB";
+        detail.textContent = gib(data.current.used)+" von "+gib(data.current.total);
+    }
+    const recent = data.recent?.[key];
+    bar.replaceChildren();
+    bar.removeAttribute("aria-label");
+    graph.setAttribute("viewBox","0 0 "+count+" 100");
+    const describe = row => [row.min,row.median,row.max].map(pct).join(" / ")+" · "+row.count+" Messwerte";
+    if (recent) {
+        const label = "15 s · Min / Median / Max · "+describe(recent);
+        rect(bar, recent.min, 0, Math.max(.3,recent.max-recent.min), 8, "", label);
+        rect(bar, Math.min(99.5,recent.median), 0, .5, 8, "marker", label);
+        if (valid) rect(bar, Math.min(99, current), 1.5, 1, 5, "current", pct(current));
+        bar.setAttribute("aria-label",label);
+    }
+    // Current values change more often than an entire completed bucket.
+    const buckets = data.history?.[step] || [];
+    const revision = step + ":" + buckets.length + ":" + buckets.at(-1)?.tick;
+    if (graph.dataset.revision === revision) return;
+    graph.dataset.revision = revision;
+    graph.replaceChildren();
+    for (const bucket of buckets) {
+        const row = bucket[key];
+        if (!row) continue;
+        const x = count-1-Math.floor(bucket.age/step);
+        if (x < 0 || x >= count) continue;
+        const date = new Date(bucket.at);
+        const label = localDay.format(date)+" "+localClock.format(date)+" · "+describe(row);
+        rect(graph,x,100-row.max,.86,row.max-row.median,"upper",label);
+        rect(graph,x,Math.min(99,100-row.median),.86,Math.max(1,row.median-row.min),"",label);
+    }
+}
 
 async function refresh() {
-    if (pending || document.hidden) return;
-    pending = true;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
+    if (document.hidden || pending) return;
+    const requested = range;
+    pending = new AbortController();
+    const timeout = setTimeout(()=>pending.abort(),5000);
+    let data = {};
     try {
-        const response = await fetch("/usage", {signal: controller.signal, cache: "no-store"});
-        if (response.status === 403) {
-            clearInterval(timer);
-            document.removeEventListener("visibilitychange", refresh);
-            cpu(null, "Bitte erneut anmelden");
-            ram(null, "Bitte erneut anmelden");
-            return;
-        }
-        if (!response.ok) throw new Error();
-        const data = await response.json();
-        cpu(data.cpu, data.cpu === null ? "Warte auf CPU-Messwerte …" : "Über alle CPU-Kerne");
-        ram(data.ram, data.detail && formatQuantity(data.detail));
+        const response = await fetch("/usage?range="+range,{cache:"no-store",signal:pending.signal});
+        if (response.ok) data = await response.json();
+        if (response.status === 403) clearInterval(timer);
     } catch {
-        cpu(null);
-        ram(null);
+        // Empty data explicitly clears stale values on disconnect.
     } finally {
         clearTimeout(timeout);
-        pending = false;
+        pending = null;
     }
+    if (requested !== range) return refresh();
+    for (const key of ["cpu","ram"]) draw(key, data);
 }
 
+const buttons = document.querySelectorAll("[data-range]");
+for (const button of buttons) button.addEventListener("click", () => {
+    range = button.dataset.range;
+    for (const item of buttons) item.setAttribute("aria-pressed", String(item === button));
+    refresh();
+});
 document.addEventListener("visibilitychange", refresh);
-timer = setInterval(refresh, interval);
+const timer = setInterval(refresh,2000);
 refresh();

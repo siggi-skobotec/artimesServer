@@ -123,11 +123,37 @@ def storage_command(arguments: list[str]) -> int:
 def main() -> int:
     """Keep initial setup repeatable and require an explicit reset for any change."""
     parser = argparse.ArgumentParser(prog="artimesctl")
-    parser.add_argument("command", choices=["status", "init", "password", "storage", "docker"])
+    parser.add_argument("command", choices=["status", "init", "password", "storage", "docker", "applications", "system"])
     parser.add_argument("arguments", nargs="*")
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("Root-Rechte erforderlich")
+
+    if args.command in ("applications", "system"):
+        try:
+            if args.command == "system" and args.arguments == ["metrics"]:
+                result = storage_call("metrics")
+            elif args.command == "applications" and args.arguments == ["setup"]:
+                if not sys.stdout.isatty():
+                    parser.error("Einrichtungspasswort nur am Terminal anzeigen.")
+                report = storage_call("apps", action="reveal", package="nextcloud")
+                print(report["setup"])
+                return 0
+            elif args.command == "applications" and args.arguments[:1] in (["list"], ["status"]):
+                result = storage_call("health")
+                apps = result["applications"]
+                if args.arguments == ["list"]:
+                    result = {key:app["operational_state"] for key,app in apps.items()}
+                elif len(args.arguments) == 2 and args.arguments[0] == "status" and args.arguments[1] in apps:
+                    result = apps[args.arguments[1]]
+                elif args.arguments != ["status"]:
+                    parser.error("Anwendung nicht registriert.")
+            else:
+                parser.error("applications list | status [Name] | setup oder system metrics")
+            print(json.dumps(result, ensure_ascii=False))
+        except StorageError as error:
+            parser.error(str(error))
+        return 0
 
     if args.command == "docker":
         if args.arguments not in (["status"], ["tick"]):

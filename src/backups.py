@@ -11,8 +11,9 @@ from pathlib import Path
 import re
 import subprocess
 import uuid
+import time
 
-from docker_host import check, run
+from docker_host import check
 import linux_storage as host
 from packages_host import timestamp, write
 
@@ -50,8 +51,10 @@ def list_dumps(pkg) -> list:
     return rows
 
 
-def stream(command: list, target: Path, config: dict):
+def stream(command: list, target: Path, config: dict, metrics=None):
     """Check BOTH exit codes. A valid zstd stream may still contain truncated SQL."""
+    if metrics is None:
+        metrics = {}
     compress = ["ionice", "-c", "3", "nice", "-n", "15", "zstd", "-q",
                 "-"+str(config["level"]), "-T"+str(config["threads"]), "-c"]
     with os.fdopen(os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as output:
@@ -60,22 +63,47 @@ def stream(command: list, target: Path, config: dict):
                 result = subprocess.run(compress, stdin=sql.stdout, stdout=output, env=host.ENV,
                                         stderr=subprocess.DEVNULL, timeout=7200)
                 sql.stdout.close()
-                check(sql.wait(timeout=60) == 0 and result.returncode == 0,
+                metrics.update(sql_exit=sql.wait(timeout=60), compression_exit=result.returncode)
+                check(metrics["sql_exit"] == 0 and result.returncode == 0,
                       "[AS-2053] Datenbankexport oder Kompression fehlgeschlagen.")
             finally:
                 if sql.poll() is None:
                     sql.kill()
             output.flush()
             os.fsync(output.fileno())
-    run("zstd", "-t", str(target), timeout=7200)
+    # Validate the entire stream and count bytes in a single pass. No
+    # plaintext dump is written to disk or buffered in the daemon.
+    with subprocess.Popen(["zstd", "-dc", "--", str(target)], stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, env=host.ENV) as reader:
+        try:
+            count = subprocess.run(["wc", "-c"], stdin=reader.stdout, capture_output=True,
+                                   timeout=7200, env=host.ENV)
+            reader.stdout.close()
+            metrics["archive_exit"] = reader.wait(timeout=60)
+            check(metrics["archive_exit"] == 0 and count.returncode == 0 and int(count.stdout) > 0,
+                  "[AS-2053] Komprimierter Datenbankexport unvollständig.")
+            metrics.update(raw_bytes=int(count.stdout), compressed_bytes=target.stat().st_size)
+        finally:
+            if reader.poll() is None:
+                reader.kill()
 
 
 def dump(pkg) -> dict:
+    started = time.monotonic()
+    metrics = dict(database=pkg.spec["database"], published=False)
+    pkg.record.update(attempt=timestamp(), dump_metrics=metrics)
+    pkg.save()
+    try:
+        return export_dump(pkg, metrics)
+    finally:
+        metrics["duration_seconds"] = time.monotonic()-started
+        pkg.save()
+
+
+def export_dump(pkg, metrics):
     pkg.guard()
     pkg.step("SQL-Dump erstellen und prüfen")
     record = pkg.record
-    record["attempt"] = timestamp()
-    pkg.save()
     db = pkg.spec["database"]
     check(re.fullmatch("[a-z0-9_]+", db), "[AS-2054] Datenbankname ungültig.")
     # Use the same credentials for the engine check and the export.
@@ -98,7 +126,7 @@ def dump(pkg) -> dict:
     latest = folder / "latest.sql.zst"
     check(not latest.exists() or latest.is_symlink(), "[AS-2056] Fremde Datei am Sicherungslink.")
     try:
-        stream(command, partial, record["settings"])
+        stream(command, partial, record["settings"], metrics)
         with partial.open("rb") as source:
             checksum = file_digest(source, "sha256").hexdigest()
         row = dict(name=name, time=timestamp(), database=db, mariadb=version,
@@ -108,6 +136,7 @@ def dump(pkg) -> dict:
         write(folder / (name+".json"), row)
         link.symlink_to(name)
         link.replace(latest)
+        metrics["published"] = True
         record["success"] = row["time"]
         record["dump_error"] = ""
         pkg.save()
@@ -122,4 +151,5 @@ def dump(pkg) -> dict:
         if old["name"] not in keep:
             (folder / old["name"]).unlink()
             (folder / (old["name"]+".json")).unlink()
+    metrics["retained"] = len(keep - {None})
     return row

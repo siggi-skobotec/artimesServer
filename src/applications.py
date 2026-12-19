@@ -8,6 +8,8 @@ from datetime import datetime
 from hashlib import sha256
 import json
 import logging
+import time
+import backup_health
 from pathlib import Path
 import shutil
 from threading import RLock, Thread
@@ -49,12 +51,18 @@ class Controller:
         self.lock = RLock()
         self.path = manager.directory / "packages.json"
         self.catalog = catalogue()
+        self.resources = None
+        self.backup_started = None
         self.running = False
         self.records = json.loads(self.path.read_bytes()) if self.path.exists() else {}
         for record in self.records.values():
             if record.get("operation"):
                 record.update(state="Fehler", error="[AS-2029] Vorgang unterbrochen. Zustand prüfen.",
                               interrupted=record["operation"], operation="")
+                backup_health.finish(record, None, interrupted=True)
+                if record.get("interrupted") in data_backup.ACTIONS:
+                    # Make the interrupted attempt durable before a second restart.
+                    self.save()
 
     def save(self):
         with self.lock:
@@ -65,7 +73,7 @@ class Controller:
         from nextcloud import Nextcloud
         return {"nextcloud": Nextcloud}[spec["driver"]](spec, pool, root, record, self.save)
 
-    def status(self) -> dict:
+    def status(self, cached=None) -> dict:
         with self.lock:
             records = deepcopy(self.records)
         result = dict(installed=bool(shutil.which("docker")), active=False, error="",
@@ -80,6 +88,20 @@ class Controller:
                 record["retained"] = True
                 record["instance"] = sha256(record["owner"].encode()).hexdigest()
             result["packages"].append(dict(spec=spec, record=record, config=record.get("settings", DEFAULT)))
+        if cached is not None:
+            # Forms always use current settings and ownership tokens. Heavy
+            # Docker inventory is refreshed by the monitor, never by a GET.
+            for k, value in cached.items():
+                if k not in ("backup", "packages", "running", "ram", "available"):
+                    result[k] = value
+            if not cached:
+                result["error"] = "Technische Übersicht wird ermittelt. Bitte Status aktualisieren."
+            for item in result["packages"]:
+                item["record"].pop("owner", None)
+                for previous in cached.get("packages", []):
+                    if previous["spec"]["id"] == item["spec"]["id"]:
+                        item.update({k:v for k,v in previous.items() if k not in ("record","config","spec")})
+            return result
         try:
             if result["installed"]:
                 result.update(version=run("docker", "--version"), compose=run("docker", "compose", "version"),
@@ -152,7 +174,11 @@ class Controller:
                     pkg = self.package(spec, pool, root, record)
                     pkg.owned()
                     logging.info("Vertraulicher Zugriff %s %s UID %s", key, action, uid)
-                    return pkg.report()
+                    if uid == 0 and action == "reveal":
+                        return {"setup": pkg.secret("setup")}
+                    # Reports requested through the web never contain secrets.
+                    return dict(package=spec["name"], url=record.get("url"),
+                                setup="Am Server mit sudo artimesctl applications setup abrufen.")
                 if action == "configure":
                     record["settings"] = settings(request)
                     self.save()
@@ -206,11 +232,21 @@ class Controller:
 
     def execute_backup(self, lease, pool, record, action, options):
         """Keep errors in the backup card, independent of Nextcloud's lifecycle."""
+        self.backup_started = time.monotonic()
+        token = None
+        io_start = {}
         try:
-            record.update(operation=action, state="Läuft", error="", step="Docker prüfen", attempt=timestamp())
+            backup_health.start(record, action, options, datetime.now())
+            token = data_backup.attempt.set(record["current_run"])
+            if self.resources:
+                self.resources.begin_job()
+            record.update(operation=action, state="Läuft", error="", step="Docker prüfen")
+            if action != "backup_check":
+                record["attempt"] = timestamp()
             if action == "backup_now":
                 record["last_slot"] = data_backup.slot(record, datetime.now())
             self.save()
+            io_start = backup_health.io_counters(self.manager.state["pools"], record.get("target") or options.get("target"))
             root = runtime.activate(pool)
             # Use the same verified pool and exclusive lease for the export
             # and the subsequent Restic snapshot, including the first run.
@@ -234,8 +270,17 @@ class Controller:
             record.update(state="Fehler", operation="", error=message)
             logging.error("DATA-Sicherung · %s", message)
         finally:
+            if token is not None:
+                data_backup.attempt.reset(token)
             with self.lock:
                 try:
+                    metrics = self.resources.finish_job() if self.resources else None
+                    elapsed = time.monotonic()-self.backup_started
+                    if io_start and record.get("current_run"):
+                        io_end = backup_health.io_counters(self.manager.state["pools"], record.get("target"))
+                        record["current_run"].update(backup_health.io_rates(io_start,io_end,elapsed))
+                    backup_health.finish(record, elapsed, metrics)
+                    self.backup_started = None
                     self.save()
                 finally:
                     lease.close()

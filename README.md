@@ -56,9 +56,9 @@ Caddy erstellt zunächst ein lokales Zertifikat. Falls der Browser warnt, [prüf
 Der Installer richtet Docker auf einem frischen Testserver ein. Eine bestehende Docker-Installation wird nicht übernommen. Docker bleibt bis zur Einbindung eines Speicherpools mit dem Zweck **DOCKER** gesperrt.
 
 1. Richte im lokalen DNS `cloud.home.arpa` für die LAN-Adresse des Servers ein.
-2. Öffne als `admin` den Reiter **Docker** und bestätige die Installation von Nextcloud.
-3. Öffne **Technische Zugangsdaten** mit deinem ArtimesServer-Adminpasswort. Melde dich auf `https://cloud.home.arpa` als `setup` mit dem Passwort aus dem Report an.
-4. Lege im Nextcloud-Assistenten dein eigenes Administratorkonto an. Prüfe anschließend im Docker-Reiter den Status.
+2. Öffne als `admin` **Anwendungen → Anwendung hinzufügen → Nextcloud einrichten** und bestätige die Installation.
+3. Rufe am Server mit `sudo artimesctl applications setup` das Einrichtungspasswort ab. Melde dich auf `https://cloud.home.arpa` als `setup` mit diesem Passwort an.
+4. Lege im Nextcloud-Assistenten dein eigenes Administratorkonto an. Prüfe anschließend unter **Anwendungen** den Status.
 
 Die [Anleitung und der Testbericht](docs/docker.md) beschreiben Zertifikate, Sicherungen und die noch ausstehende Abnahme. Verwende vorerst nur Testdaten.
 
@@ -70,7 +70,7 @@ ArtimesServer prüft die DNS-Einträge standardmäßig alle fünf Minuten. Caddy
 
 ## DATA sichern
 
-Unter **Docker → DATA-Sicherung · Restic** das separate BACKUP-Ziel wählen, ein eigenes Backup-Passwort vergeben und den Zeitplan festlegen. Das Passwort außerhalb des Servers aufbewahren. **Einrichten und jetzt sichern** startet die erste Sicherung aller DATA-Pools.
+Unter **Anwendungen → Anwendung hinzufügen → BackupServer einrichten** das separate BACKUP-Ziel wählen, ein eigenes Backup-Passwort vergeben und den Zeitplan festlegen. Das Passwort außerhalb des Servers aufbewahren. **Einrichten und jetzt sichern** startet die erste Sicherung aller DATA-Pools.
 
 ArtimesServer sichert die verwaltete Nextcloud-Datenbank bei jedem Lauf als frischen SQL-Dump zusammen mit DATA. Es bleiben 7 Tages-, 4 Wochen- und 12 Monatsstände. Nextcloud-Dateien und Konfiguration auf DOCKER benötigen zusätzlich eine eigene Sicherung. [Anleitung und Wiederherstellung](docs/data-backup.md)
 
@@ -97,6 +97,7 @@ Mit **Prüfen und fortsetzen** verwendest du das angelegte Btrfs ohne erneute Fo
 
 ## Dokumentation
 
+- [Anwendungen, Funktionsprüfungen und Systemauslastung](docs/anwendungen.md)
 - [Betrieb, Updates und Passwort zurücksetzen](docs/betrieb.md)
 - [Anforderungen](docs/anforderungen.md) und [Netzwerk](docs/netz.md)
 - [Entwicklungsregeln](AGENTS.md), [Machbarkeit](docs/FEASIBILITY.md) und [Roadmap](docs/ROADMAP.md)

@@ -11,7 +11,10 @@ from pathlib import Path
 import socket
 import socketserver
 import struct
-from threading import Lock
+from threading import Lock, Thread
+import signal
+from resources import Resources
+from health import Monitor
 import time
 
 import auth
@@ -33,6 +36,8 @@ class StorageAPI:
     def __init__(self, manager):
         self.manager = manager
         self.apps = None
+        self.resources = Resources(manager)
+        self.monitor = None
         self.attempts = deque()
         self.lock = Lock()
         self.ddns_lock = Lock()
@@ -56,6 +61,15 @@ class StorageAPI:
         operation = request.get("op")
         owner = "root" if uid == 0 else "web"
         manager = self.manager
+        if operation == "storage.metrics":
+            interval = request.get("interval")
+            if interval not in (15, 300, None):
+                raise ValueError()
+            return self.resources.snapshot(interval)
+        if operation == "storage.health":
+            if self.monitor is None:
+                raise ValueError()
+            return self.monitor.snapshot()
         require(manager is not None, "Speicherjournal nicht lesbar. Keine Speicherfreigabe.", 1306)
         if operation == "storage.ddns":
             action = request.get("action")
@@ -78,6 +92,8 @@ class StorageAPI:
             with self.lock:
                 if self.apps is None:
                     self.apps = Controller(manager)
+            if self.monitor and request.get("action") == "status":
+                return self.apps.status(cached=self.monitor.technical or {})
             return self.apps.dispatch(uid, request, self.authenticate)
         if operation == "storage.status":
             result = manager.status()
@@ -237,7 +253,33 @@ def main() -> None:
             manager = None
         server.storage = StorageAPI(manager)
         os.chmod(path, 0o660)
-        server.serve_forever()
+        # Sampling must survive a broken package journal or unavailable pool.
+        api = server.storage
+        sampler = api.resources
+        Thread(target=sampler.collect, daemon=True).start()
+        writer = Thread(target=sampler.persist, daemon=True)
+        writer.start()
+        if manager:
+            try:
+                api.apps = Controller(manager)
+                api.apps.resources = sampler
+                api.monitor = Monitor(api.apps)
+                Thread(target=api.monitor.run, daemon=True).start()
+            except Exception:
+                logging.error("Anwendungsüberwachung nicht verfügbar. Paketjournal prüfen.")
+
+        # SIGTERM is the normal systemd stop path. Do not deadlock by calling
+        # shutdown() from the thread currently executing serve_forever().
+        def terminate(*_):
+            Thread(target=server.shutdown, daemon=True).start()
+        signal.signal(signal.SIGTERM, terminate)
+        try:
+            server.serve_forever()
+        finally:
+            if api.monitor:
+                api.monitor.stop.set()
+            sampler.stop.set()
+            writer.join(timeout=8)
 
 
 if __name__ == "__main__":

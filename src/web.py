@@ -22,36 +22,6 @@ from https_config import domain_name, local_names
 from inventory import HERE, disk_caption, display_key, mounts, walk
 
 
-def cpu_times() -> tuple[int, int] | None:
-    """Read aggregate ticks only. Guest time is already counted in user/nice."""
-    try:
-        with Path("/proc/stat").open() as counters:
-            fields = counters.readline().split()
-        if len(fields) < 9 or fields[0] != "cpu":
-            return None
-        ticks = list(map(int, fields[1:9]))
-        # Idle and I/O wait do not represent work executed by the CPUs.
-        return sum(ticks), ticks[3] + ticks[4]
-    except (OSError, ValueError):
-        return None
-
-
-def memory_usage() -> tuple[int, int] | None:
-    """Count reclaimable caches as available using the kernel's estimate."""
-    try:
-        values = {}
-        for line in Path("/proc/meminfo").read_text().splitlines():
-            key, _, value = line.partition(":")
-            if key in ("MemTotal", "MemAvailable"):
-                values[key] = int(value.split()[0]) * 1024
-        total, available = values["MemTotal"], values["MemAvailable"]
-        if total > 0 and 0 <= available <= total:
-            return total - available, total
-    except (OSError, ValueError, IndexError, KeyError):
-        pass
-    return None
-
-
 def size(value: int | None) -> str:
     """Format byte counts for display while preserving unknown measurements."""
     if value is None:
@@ -331,48 +301,49 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
             message = "[AS-2312] DDNS-Einstellungen nicht verfügbar. Verwaltungsdienst prüfen."
         return network_page.render(assets=assets, data=data, csrf=entry["csrf"], message=message)
 
-    # Sample on demand, independently of the slower SMART inventory. Share
-    # a short cache across tabs to avoid nearly simultaneous CPU readings.
-    measured = None
-    previous = None
-    usage = {}
-
+    # Reading a view must never trigger Docker, SQL or a new sample. The
+    # daemon owns the clocks and shares the same snapshot with the CLI.
     @app.get("/usage")
     def usage_data() -> dict:
-        nonlocal measured, previous, usage
         entry = current()
         if not entry or not entry["role"]:
             raise HTTPError(403)
-        with lock:
-            now = time.monotonic()
-            if measured is not None and now - measured < 1:
-                return usage
+        interval = 300 if request.query.get("range") == "24h" else 15
+        try:
+            return storage_call("metrics", interval=interval)
+        except (StorageError, ValueError, OSError):
+            raise HTTPError(503)
 
-            ticks = cpu_times()
-            cpu = None
-            # Discard stale baselines after the last viewer leaves.
-            if previous and ticks and now - measured <= 6:
-                elapsed = ticks[0] - previous[0]
-                idle = ticks[1] - previous[1]
-                if elapsed > 0 and 0 <= idle <= elapsed:
-                    cpu = round(100 * (elapsed - idle) / elapsed, 1)
-            measured, previous = now, ticks
-            memory = memory_usage()
-            usage = dict(cpu=cpu, ram=None, detail="")
-            if memory:
-                used, total = memory
-                usage.update(ram=round(100 * used / total, 1),
-                             detail=f"{size(used)} von {size(total)}")
-            return usage
+    applications_page = SimpleTemplate(name="applications.tpl", lookup=[str(HERE)])
 
+    @app.get("/applications")
+    @app.get("/applications/<view>")
+    def application_view(view="overview"):
+        entry = current()
+        if not entry or entry["role"] != "admin":
+            raise HTTPError(403)
+        if view not in ("overview", "fragment", "catalog", "nextcloud", "office",
+                        "backupserver", "mariadb", "redis", "history", "dumps"):
+            raise HTTPError(404)
+        try:
+            data = storage_call("health")
+            apps = data["applications"]
+        except (StorageError, ValueError, KeyError, OSError):
+            raise HTTPError(503)
+        return applications_page.render(assets=assets, csrf=entry["csrf"], view=view,
+                                        apps=apps, engine=data["engine"], size=size)
+
+    @app.get("/applications/<section>/config")
     @app.route("/docker", method=["GET", "POST"])
-    def docker_view():
+    def docker_view(section="technical"):
         """Only authenticated administrators can reach the package protocol."""
         submitted = request.method == "POST"
         entry = csrf() if submitted else current()
         if not entry or entry["role"] != "admin":
             raise HTTPError(403)
         message = ""
+        if section not in ("technical","nextcloud","office","backupserver"):
+            raise HTTPError(404)
         confidential = ""
         data = None
         try:
@@ -382,6 +353,7 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
                     "threads", "level", "keep", "target", "start", "passphrase", "repeat")}
                 for key in ("automatic", "scheduled"):
                     fields[key] = request.forms.get(key) == "yes"
+                section = "backupserver" if fields["package"] == "restic" else "nextcloud"
                 result = storage_call("apps", **fields)
                 if fields["action"] in ("report", "reveal"):
                     import json
@@ -391,13 +363,13 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
                         response.set_header("Content-Disposition", 'attachment; filename="Artimes-vertraulich.json"')
                         return confidential
                 else:
-                    redirect("/docker", 303)
+                    redirect("/applications/" + section + "/config", 303)
             data = storage_call("apps", action="status")
         except StorageError as error:
             message = str(error)
         except (OSError, ValueError):
             message = "[AS-2038] Paketdienst nicht erreichbar. Status erneut prüfen."
-        return docker_page.render(assets=assets, data=data, csrf=entry["csrf"], message=message,
+        return docker_page.render(section=section, assets=assets, data=data, csrf=entry["csrf"], message=message,
                                   confidential=confidential, size=size)
 
     @app.route("/storage", method=["GET", "POST"])
@@ -482,7 +454,7 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
 
     # Fingerprint the entire bundle so relative CSS references always resolve
     # to the matching images. Freeze the bytes served under this prefix.
-    types = {"artimes-bibliothek.png": "image/png", "style.css": "text/css; charset=UTF-8",
+    types = {"applications.js": "text/javascript", "artimes-bibliothek.png": "image/png", "style.css": "text/css; charset=UTF-8",
              "layout.js": "text/javascript", "usage.js": "application/javascript",
              "private.js": "application/javascript", "artimes-icons.svg": "image/svg+xml",
              "warning.svg": "image/svg+xml", "chevron-right.svg": "image/svg+xml"}
@@ -599,6 +571,9 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
         """Explain how to recover without weakening origin or session checks."""
         code = error.status_code
         title, message = problems[code]
+        if code == 503 and request.path.startswith(("/applications", "/usage")):
+            title = "Überwachung nicht verfügbar"
+            message = "Den Dienst artimes-rctrl und das Anwendungsjournal prüfen."
         if code == 403 and request.method == "POST":
             title = "Formular nicht mehr gültig"
             message = "Laden Sie die Seite neu und erlauben Sie Cookies für diesen Server."

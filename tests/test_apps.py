@@ -210,11 +210,31 @@ class Dumps(unittest.TestCase):
         process.wait.return_value = 1
         with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
             with (patch("backups.subprocess.Popen") as popen, patch("backups.subprocess.run") as compress,
-                  patch("backups.run") as verify, self.assertRaises(StorageError)):
+                  self.assertRaises(StorageError)):
                 popen.return_value.__enter__.return_value = process
                 compress.return_value.returncode = 0
                 stream([], Path(tmp)/"test", dict(level=15, threads=2))
-            verify.assert_not_called()
+            popen.assert_called_once()
+
+    def test_archive_byte_count_requires_valid_zstd(self):
+        from backups import stream
+        from unittest.mock import MagicMock
+        for code in (0,1):
+            with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+                with patch("backups.subprocess.Popen") as popen, patch("backups.subprocess.run") as execute:
+                    process = popen.return_value.__enter__.return_value
+                    process.wait.side_effect = [0,code]
+                    execute.return_value = MagicMock(returncode=0,stdout=b"2056")
+                    metrics = {}
+                    args = ([], Path(tmp)/"test", dict(level=15,threads=1), metrics)
+                    if code:
+                        with self.assertRaises(StorageError):
+                            stream(*args)
+                        self.assertNotIn("raw_bytes",metrics)
+                    else:
+                        stream(*args)
+                        self.assertEqual(metrics["raw_bytes"],2056)
+                    self.assertEqual(metrics["archive_exit"],code)
 
 class Snapshots(unittest.TestCase):
     def test_nested_or_replaced_tree_rejected(self):

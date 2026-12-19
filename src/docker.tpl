@@ -1,7 +1,18 @@
 <!-- SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG) -->
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- See NOTICE for attribution and LICENSE for the license terms. -->
-% rebase('layout.tpl', role='admin', active='/docker', title='Docker', note='', script='/private.js' if confidential else None)
+% section = get("section", "all")
+% titles = dict(technical="Technische Docker-Details", nextcloud="Nextcloud", office="Office", backupserver="BackupServer", all="Anwendungen")
+% rebase('layout.tpl', role='admin', active='/applications', title=titles[section], script='/private.js' if confidential else None)
+<section>
+  <div class="panel-head"><h1>{{titles[section]}}</h1><a href="/applications">Zur Anwendungsübersicht</a></div>
+  % if section == "office":
+    <p>Collabora Online wird zusammen mit Nextcloud installiert und aktualisiert. Start, Stopp und Updates betreffen beide Anwendungen.</p>
+    <a href="/applications/nextcloud/config">Gemeinsame Konfiguration öffnen</a>
+  % else:
+    <a href="{{'/docker' if section == 'technical' else '/applications/'+section+'/config'}}">Status aktualisieren</a>
+  % end
+</section>
   % if message:
     <p role="alert">{{message}}</p>
   % end
@@ -17,6 +28,7 @@
     % if data['error']:
       <p role="alert">{{data['error']}}</p>
     % end
+    % if section in ("technical","all"):
     <section>
       <div class="line"><h2><svg class="ico" aria-hidden="true"><use href="{{assets}}/artimes-icons.svg#cube"></use></svg>Docker Engine</h2>
         <b class="badge {{'HEALTHY' if data['active'] else 'UNKNOWN'}}">{{'Aktiv' if data['active'] else 'Inaktiv' if data['installed'] else 'Nicht installiert'}}</b>
@@ -38,7 +50,8 @@
         % end
       </details>
     </section>
-    % if data.get('backup'):
+    % end
+    % if section in ("backupserver","all") and data.get('backup'):
       <!-- Restic runs only during a job. A stopped service is normal here. -->
       % backup = data['backup']
       % job, schedule = backup['record'], backup['schedule']
@@ -129,6 +142,9 @@
       </section>
     % end
     % for item in data['packages']:
+      % if section not in ("technical","nextcloud","all"):
+        % continue
+      % end
       % spec,record,cfg = item['spec'],item['record'],item['config']
       <section>
         <div class="line"><h2><svg class="ico" aria-hidden="true"><use href="{{assets}}/artimes-icons.svg#cube"></use></svg>{{spec['name']}}</h2>
@@ -153,6 +169,7 @@
           <p role="status">{{record.get('step') or 'Auftrag wird vorbereitet'}} · Status aktualisieren, um den Fortschritt zu prüfen.</p>
         % end
         % setup_pending = record.get('state') == 'Erstinstallation ausstehend'
+        % if section != "technical":
         % if setup_pending:
           <!-- Explain the proxy prompt before the browser opens it. The
                secret itself stays behind the existing authenticated form. -->
@@ -160,8 +177,7 @@
             <h2>Nextcloud zum ersten Mal öffnen</h2>
             <p>Der Browser fragt zuerst nach dem Zugang zur Einrichtung. Dieser Schutz verhindert, dass jemand anderes das erste Administratorkonto anlegt.</p>
             <ol>
-              <li>Geben Sie unten Ihr ArtimesServer-Passwort für <strong>admin</strong> ein und wählen Sie unter <strong>Technische Zugangsdaten</strong> die Schaltfläche <strong>60 Sekunden anzeigen</strong>.</li>
-              <li>Kopieren Sie im Report oben unter <code>passwords</code> das Passwort bei <code>setup</code> ohne Anführungszeichen.</li>
+              <li>Rufen Sie am Server mit <code>sudo artimesctl applications setup</code> das Einrichtungspasswort ab.</li>
               <li>Öffnen Sie Nextcloud und geben Sie im Anmeldefenster den Benutzernamen <strong>setup</strong> und das kopierte Passwort ein.</li>
               <li>Legen Sie anschließend im Nextcloud-Assistenten Ihr eigenes Administratorkonto an.</li>
             </ol>
@@ -186,7 +202,7 @@
                 <input name="domain" value="cloud.home.arpa" required maxlength="253">
               </label>
               <p>Für den LAN-Betrieb den Namen im lokalen DNS auf diesen Server richten und dem Caddy-Stammzertifikat auf den Geräten vertrauen. Für eine öffentliche Domain muss Port 443 erreichbar sein.</p>
-              <p>Beim ersten Öffnen fragt der Browser nach dem Benutzernamen <strong>setup</strong> und einem automatisch erzeugten Passwort. Sie finden es nach der Installation hier unter <strong>Technische Zugangsdaten</strong>.</p>
+              <p>Beim ersten Öffnen fragt der Browser nach dem Benutzernamen <strong>setup</strong> und einem automatisch erzeugten Passwort. Rufen Sie es am Server mit <code>sudo artimesctl applications setup</code> ab.</p>
             % end
             <label>ArtimesServer-Passwort für admin
               <input type="password" name="password" autocomplete="current-password" required maxlength="256">
@@ -205,7 +221,7 @@
             </div>
             % if record.get('retained'):
               <details {{'open' if setup_pending else ''}}><summary>Technische Zugangsdaten / vertrauliche Informationen</summary>
-                <p>Admin-Passwort oben erneut eingeben. Den Report sicher aufbewahren.</p>
+                <p>Der Report enthält keine Passwörter. Das Einrichtungspasswort erhalten Sie am Server mit <code>sudo artimesctl applications setup</code>.</p>
                 <button name="action" value="reveal">60 Sekunden anzeigen</button>
                 <button name="action" value="report">Vertraulichen Report herunterladen</button>
               </details>
@@ -232,6 +248,7 @@
             % end
           </form>
         % end
+        % end
         % if record.get('retained') or record.get('events'):
         <details><summary><svg class="ico" aria-hidden="true"><use href="{{assets}}/artimes-icons.svg#disk"></use></svg>Datenbanksicherungen · {{'aktiv' if cfg['scheduled'] and record.get('desired') and record.get('configured') else 'inaktiv'}} · alle {{cfg['interval']}} Stunden</summary>
           <p>Letzter Versuch · <time>{{record.get('attempt','—')}}</time><br>Letzter Erfolg · <time>{{record.get('success','—')}}</time><br>Nächster Termin (Serverzeit) · {{item.get('next','—')}}</p>
@@ -240,6 +257,7 @@
             <p><time>{{dump['time']}}</time> · <span data-quantity>{{size(dump['size'])}}</span> · {{dump['status']}}</p>
           % end
         </details>
+        % if section in ("technical","all"):
         <details><summary><svg class="ico" aria-hidden="true"><use href="{{assets}}/artimes-icons.svg#cube"></use></svg>Container und Ressourcen</summary>
           <p>Wiederherstellungspunkte · <span data-quantity>{{size(item.get('snapshot_bytes'))}}</span> vor Berücksichtigung geteilter Blöcke</p>
           % for c in item.get('containers',[]):
@@ -274,6 +292,7 @@
             <p>{{line}}</p>
           % end
         </details>
+        % end
         % end
       </section>
     % end

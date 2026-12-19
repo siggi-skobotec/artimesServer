@@ -427,12 +427,14 @@ class Browser(unittest.TestCase):
     def test_linux_usage_fields(self):
         # Ignore guest time already included in user/nice and count reclaimable
         # memory as available rather than reporting all caches as occupied.
-        with patch.object(Path, "open", return_value=io.StringIO("cpu 30 5 10 40 5 2 3 5 20 1\n")):
-            self.assertEqual(web.cpu_times(), (100, 45))
-        with patch.object(Path, "read_text", return_value="MemTotal: 1024 kB\nMemAvailable: 256 kB"):
-            self.assertEqual(web.memory_usage(), (768 * 1024, 1024 * 1024))
-        with patch.object(Path, "read_text", return_value="MemTotal: 1024 kB"):
-            self.assertIsNone(web.memory_usage())
+        import resources
+        with (patch.object(Path, "open", return_value=io.StringIO("cpu 30 5 10 40 5 2 3 5 20 1\n")),
+              patch.object(Path, "read_text", return_value="MemTotal: 1024 kB\nMemAvailable: 256 kB")):
+            ticks, memory = resources.read_kernel()
+            self.assertEqual((sum(ticks), sum(ticks[3:5])), (100, 45))
+            values = resources.measure(None, ticks, memory)
+            self.assertEqual((values["used"], values["total"]), (768*1024, 1024*1024))
+            self.assertIsNone(resources.measure(None, ticks, {})["ram"])
 
     def test_live_usage(self):
         self.assertEqual(self.call("/usage"), 403)
@@ -446,20 +448,30 @@ class Browser(unittest.TestCase):
         self.assertIn("RAM-Auslastung", self.body)
         self.assertIn("connect-src 'self'", self.headers["content-security-policy"])
         self.assertEqual(self.call("/usage.js"), 200)
-        start = web.time.monotonic()
-        with (patch("web.time.monotonic", return_value=start) as clock,
-              patch("web.cpu_times", side_effect=[(100, 40), (200, 115), (300, 215), None]) as ticks,
-              patch("web.memory_usage", side_effect=[(1024, 4096), None, None, None])):
+        # Identical samples are shared across page loads without web-side polling of /proc.
+        self.storage.return_value = dict(current=dict(cpu=None, ram=25), history={"15":[]})
+        for _ in range(2):
             self.assertEqual(self.call("/usage"), 200)
             self.assertEqual(self.headers["cache-control"], "no-store")
-            self.assertEqual(json.loads(self.body), dict(cpu=None, ram=25, detail="1,0 KiB von 4,0 KiB"))
-            self.call("/usage")
-            ticks.assert_called_once()
-            for offset, expected in [(2, 25), (4, 0), (12, None)]:
-                clock.return_value = start + offset
-                self.call("/usage")
-                self.assertEqual(json.loads(self.body), dict(cpu=expected, ram=None, detail=""))
+            self.assertEqual(json.loads(self.body), self.storage.return_value)
+            self.storage.assert_called_with("metrics", interval=15)
+
+    def test_applications_are_admin_only(self):
+        for path in ("/applications", "/applications/fragment", "/applications/office/config"):
+            self.assertEqual(self.call(path), 403)
+        self.login("user")
+        self.assertEqual(self.call("/applications"), 403)
         self.storage.assert_not_called()
+        self.cookie = ""
+        self.login("admin")
+        self.storage.return_value = dict(applications={},engine="unknown")
+        self.assertEqual(self.call("/applications"), 200)
+        self.assertIn("0 installiert", self.body)
+        self.assertNotIn('type="password"', self.body)
+        self.assertEqual(self.headers["cache-control"], "no-store")
+        self.assertEqual(self.call("/applications/fragment"), 200)
+        self.assertNotIn("<html", self.body)
+        self.assertEqual(self.call("/applications/unknown"), 404)
 
     def test_user(self):
         self.assertIn(self.call("/"), (302,303))

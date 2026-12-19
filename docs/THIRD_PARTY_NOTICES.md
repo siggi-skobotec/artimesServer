@@ -174,3 +174,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 # CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 # ======================================================================
 ```
+
+## Funktionsüberwachung
+
+Der Monitor verwendet die bestehende Python-Standardbibliothek und die vorhandenen Systemprogramme. Das mitgelieferte Skript `health.php` läuft im vorhandenen Nextcloud-Image mit dessen PHP-CLI, cURL, PDO MySQL, phpredis und Coreutils. Die SQL-Archivprüfung nutzt zusätzlich `wc` aus den vorhandenen GNU Coreutils. Dieser Stand übernimmt weder diese Binärdateien noch neue Bibliotheken ins Repository. Für Images und Systempakete gelten weiterhin die jeweiligen Lizenzhinweise der Anbieter.

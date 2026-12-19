@@ -14,12 +14,12 @@
   % end
 </head>
 <body>
-  <div class="library" aria-hidden="true"></div>
+  <img class="library" alt="" aria-hidden="true" src="{{assets}}/artimes-bibliothek.png">
   % if role:
     <nav class="navigation surface" aria-label="Hauptmenü">
       % links = [('/', 'home', 'Übersicht')]
       % if role == 'admin':
-        % links.extend([('/storage', 'disk', 'Speicher verwalten'), ('/docker', 'cube', 'Docker'), ('/ddns', 'sys', 'DDNS & HTTPS')])
+        % links.extend([('/storage', 'disk', 'Speicher verwalten'), ('/applications', 'cube', 'Anwendungen'), ('/ddns', 'sys', 'DDNS & HTTPS')])
       % end
       % for url,icon,label_text in links:
         <a class="nav-link" title="{{label_text}}" href="{{url}}" {{!'aria-current="page"' if url == active else ''}}>
@@ -39,7 +39,7 @@
   % end
   <main id="scroll" tabindex="0" aria-label="{{title}}">
     <div class="stack">
-      % if role and active != '/':
+      % if role and active not in ('/', '/applications'):
         <section>
           <div class="panel-head">
             <div>
@@ -48,7 +48,7 @@
               % end
               <h1>{{title}}</h1>
             </div>
-            <a class="refresh" href="{{active}}">Status aktualisieren</a>
+            <a class="refresh" href="{{get('refresh_url',active)}}">Status aktualisieren</a>
           </div>
         </section>
       % end

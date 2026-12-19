@@ -6,6 +6,7 @@
 from datetime import datetime, timedelta
 from hashlib import file_digest, sha256
 import json
+from contextvars import ContextVar
 import os
 from pathlib import Path
 import re
@@ -16,6 +17,9 @@ import linux_storage as host
 from packages_host import DOCKER, HERE, resolve_images, timestamp
 from storage import StorageError, atomic
 
+# Per-worker bookkeeping covers partial results without sharing passwords
+# or filenames with the application status API.
+attempt = ContextVar("restic_attempt", default=None)
 ACTIONS = ("backup_init", "backup_now", "backup_config", "backup_check")
 INTERVALS = (0, 1, 2, 4, 6, 8, 12, 24)
 DEFAULT = dict(interval=24, start="02:15")
@@ -154,16 +158,16 @@ def database_export(pkg) -> tuple[dict, dict]:
     return {dest: sql, dest + ".json": metadata}, dict(name=row["database"], time=row["time"], size=row["size"])
 
 
-def container(ref: str, key: Path, repo: Path, sources: list, *args: str, exports=None) -> str:
+def container(ref: str, key: Path, repo: Path, sources: list, *args: str, exports=None, monitor=False) -> str:
     """Run a single offline job without Docker socket or persistent container logs."""
     check(re.fullmatch(r"docker.io/restic/restic@sha256:[0-9a-f]{64}", ref),
           "[AS-2208] Restic-Image nicht eindeutig verifiziert.")
-    command = [*DOCKER, "run", "--rm", "--name", "artimes-data-backup", "--pull=never",
+    command = [*DOCKER, "run", "--rm", "--name", "artimes-repo-check" if monitor else "artimes-data-backup", "--pull=never",
                "--network=none", "--read-only", "--log-driver=none", "--cap-drop=ALL",
                "--security-opt=no-new-privileges", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec",
                "--entrypoint", "/usr/bin/restic",
                "--mount", f"type=bind,src={key},dst=/key,readonly",
-               "--mount", f"type=bind,src={repo},dst=/repo"]
+               "--mount", f"type=bind,src={repo},dst=/repo" + (",readonly" if monitor else "")]
     paths = []
     if sources:
         # Grant read access to private DATA files only during the backup.
@@ -178,11 +182,38 @@ def container(ref: str, key: Path, repo: Path, sources: list, *args: str, export
     command.extend([ref, "--no-cache", "--password-file", "/key", "-r", "/repo", *args, *paths])
     # Do not log filenames or raw stderr. In particular exit 3 can mean
     # a snapshot exists but some files could not be read. Never rotate it.
-    result = subprocess.run(command, env=host.ENV, capture_output=True, text=True, errors="replace")
+    result = subprocess.run(command, env=host.ENV, capture_output=True, text=True, errors="replace",
+                            timeout=30 if monitor else None)
+    row = attempt.get()
+    if row is not None:
+        row["last_command"] = args[0]
+        row["last_exit_code"] = result.returncode
+        if args[0] == "backup":
+            row["exit_code"] = result.returncode
+            for line in result.stdout.splitlines():
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if item.get("message_type") != "summary":
+                    continue
+                for field in ("snapshot_id", "total_bytes_processed", "data_added", "data_added_packed",
+                              "total_files_processed", "files_new", "files_changed", "files_unmodified",
+                              "total_duration", "backup_start", "backup_end"):
+                    if field in item:
+                        row[field] = item[field]
     check(result.returncode != 3, "[AS-2209] Sicherung unvollständig. Dateien nicht lesbar. Keine Rotation.")
     check(result.returncode != 125, "[AS-2210] Restic-Container startet nicht. Image, Mounts und laufende Aufträge prüfen.")
     check(result.returncode == 0, f"[AS-2211] Restic fehlgeschlagen (Code {result.returncode}). Ziel, Platz und Schlüssel prüfen.")
     return result.stdout
+
+
+def verify_repository(record, repo, key):
+    check(not key.is_symlink() and key.is_file() and key.stat().st_nlink == 1
+          and key.stat().st_uid == 0 and not key.stat().st_mode & 0o077,
+          "[AS-2213] Lokaler Sicherungsschlüssel fehlt oder ist nicht geschützt.")
+    check(record["repository"] == fingerprint(repo) and str(repo) == record["path"],
+          "[AS-2214] Sicherungsziel oder Repository wurde ausgetauscht.")
 
 
 def execute(record: dict, pools: list, directory: Path, action: str, options: dict, save, *, databases=()) -> None:
@@ -220,11 +251,7 @@ def execute(record: dict, pools: list, directory: Path, action: str, options: di
 
     def verify():
         mount(target, "BACKUP")
-        check(not key.is_symlink() and key.is_file() and key.stat().st_nlink == 1
-              and key.stat().st_uid == 0 and not key.stat().st_mode & 0o077,
-              "[AS-2213] Lokaler Sicherungsschlüssel fehlt oder ist nicht geschützt.")
-        check(record["repository"] == fingerprint(repo) and str(repo) == record["path"],
-              "[AS-2214] Sicherungsziel oder Repository wurde ausgetauscht.")
+        verify_repository(record, repo, key)
 
     verify()
     ref = record["image"]
@@ -256,7 +283,7 @@ def execute(record: dict, pools: list, directory: Path, action: str, options: di
     # displace the last good version during a subsequent retention run.
     output = container(ref, key, repo, paths, "backup", "--host", "artimes", "--tag", "candidate",
                        "--quiet", "--json", exports=exports)
-    summary = json.loads(output)
+    summary = json.loads(output.strip().splitlines()[-1])
     check(summary.get("message_type") == "summary" and re.fullmatch("[0-9a-f]{64}", summary.get("snapshot_id", "")),
           "[AS-2215] Neuer Sicherungsstand nicht bestätigt. Keine Rotation.")
     verify()
@@ -275,6 +302,9 @@ def execute(record: dict, pools: list, directory: Path, action: str, options: di
     rows = json.loads(container(ref, key, repo, [], "snapshots", "--json", "--host", "artimes", "--tag", "data"))
     confirmed = [row for row in rows if row.get("original") == summary["snapshot_id"]]
     check(len(confirmed) == 1, "[AS-2215] Neuer Sicherungsstand nicht bestätigt. Keine Rotation.")
+    # Retagging changes the snapshot ID. Preserve both identifiers for recovery.
+    if attempt.get() is not None:
+        attempt.get().update(candidate_id=summary["snapshot_id"], snapshot_id=confirmed[0]["id"])
     record.update(snapshot=confirmed[0]["id"], databases=included, files=summary["total_files_processed"],
                   bytes=summary["total_bytes_processed"], success=timestamp())
     step("Ältere Stände nach Tages-, Wochen- und Monatsregeln aufräumen")

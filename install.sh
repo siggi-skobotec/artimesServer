@@ -29,6 +29,8 @@ files=(
     src/ddns.py src/ddns.tpl systemd/artimes-ddns.service
     src/docker.tpl src/private.js
     src/nextcloud.py
+    src/resources.py src/health.py src/health.php src/probes.py src/backup_health.py
+    src/applications.tpl src/applications.js
     src/backups.py src/data_backup.py packages/restic/restic.json
     src/checkpoints.py
     src/docker_host.py

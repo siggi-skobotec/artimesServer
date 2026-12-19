@@ -75,7 +75,14 @@
           </section>
         </div>
         </section>
-        <!-- Both roles see only host-wide totals. The charts start empty. -->
+        <!-- Both roles share the same history without application identifiers. -->
+        <section class="line compact range-picker">
+          <h2>Systemauslastung</h2>
+          <div class="line">
+            <button type="button" data-range="60m" aria-pressed="true">60 Minuten</button>
+            <button type="button" data-range="24h" aria-pressed="false">24 Stunden</button>
+          </div>
+        </section>
         <section class="grid usage" aria-label="Live-Auslastung">
           % for key,title in [('cpu','CPU-Auslastung'),('ram','RAM-Auslastung')]:
             <section id="usage-{{key}}">
@@ -84,8 +91,9 @@
                 <strong>–</strong>
               </div>
               <div class="usage-detail">Messung startet …</div>
-              <svg viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg>
-              <div class="line usage-axis"><span>Vor 60 s</span><span>0–100 %</span><span>Jetzt</span></div>
+              <svg class="range" viewBox="0 0 100 8" preserveAspectRatio="none" aria-label="Minimum, Median und Maximum der letzten 15 Sekunden"></svg>
+              <svg class="history" viewBox="0 0 288 100" preserveAspectRatio="none" aria-label="Auslastung im Zeitverlauf"></svg>
+              <div class="line usage-axis"><span>Vor 60 min</span><span>0–100 %</span><span>Jetzt</span></div>
             </section>
           % end
         </section>

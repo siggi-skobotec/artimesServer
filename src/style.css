@@ -5,6 +5,7 @@
 :root {
   color-scheme: dark;
   /* Shared palette, type scale and spacing for all management views. */
+  --black:#000;
   --night:#0c1019;
   --panel:rgb(17 24 37 / 95%);
   --raised:#202b3e;
@@ -54,8 +55,8 @@ summary:focus-visible, [tabindex]:focus-visible {outline:2px solid var(--focus);
 svg {display:block}
 .ico {width:1.26em;height:1.26em;flex:none;color:var(--gold)}
 .library {
-  position:fixed;inset:0;pointer-events:none;
-  background:var(--night) url("artimes-bibliothek.png") center top / auto var(--image-height) no-repeat;
+  position:fixed;top:0;left:50%;transform:translateX(-50%);pointer-events:none;
+  width:auto;height:var(--image-height);
 }
 
 /* Place the scrollport below the artwork. An alpha mask fades content
@@ -295,4 +296,41 @@ button {white-space:normal; overflow-wrap:anywhere}
 }
 @media (forced-colors:active) {
   .nav-link[aria-current] {outline:1px solid Highlight}
+}
+
+
+/* Use natural dimensions for the wide-screen frame. The letterbox is
+   black only beyond the allowed stretch, never a cropped cover image. */
+.stretch .library {width:100%;height:100%}
+.wide {background:var(--black)}
+.wide .library {
+  outline:1px solid var(--frame);
+}
+.stack > .range-picker {display:flex;justify-content:space-between}
+.range-picker button {font-size:.86rem}
+.range-picker button[aria-pressed=false] {background:var(--raised);color:var(--muted)}
+.usage svg.range {height:.45rem;background:var(--raised)}
+.usage svg.history {height:5.25rem}
+.usage .upper {opacity:.45}
+.usage .marker {fill:var(--ink)}
+.usage .current {fill:var(--ink);stroke:var(--raised);stroke-width:.35}
+.stack > .app-card {gap:.6rem}
+.app-icon {font-size:1.75rem}
+.service-list,.facts {
+  display:flex; flex-wrap:wrap; gap:.6rem 1rem;
+  padding-top:.6rem; border-top:1px solid var(--rule)
+}
+.service-list > div,.facts > div {flex:1 1 9rem;min-width:0}
+.service-list small,.facts strong {display:block}
+.service-list small {margin-left:1.12rem}
+.facts strong,.facts time {font-size:1.02rem}
+.app-footer {border-top:1px solid var(--rule);padding-top:.55rem}
+.app-footer svg {display:inline-block;vertical-align:-.2em;width:1em;height:1em}
+.diagnosis {border-left:.15rem solid currentColor;padding:.25rem .55rem;background:var(--raised)}
+.budget .slow {fill:var(--warn)}
+.budget .excess {fill:var(--error)}
+.budget path {stroke:var(--ink);stroke-width:.4}
+@container (max-width:31rem) {
+  .service-list,.facts {flex-direction:column}
+  .service-list > div,.facts > div {flex-basis:auto}
 }

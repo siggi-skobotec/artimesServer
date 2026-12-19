@@ -58,10 +58,35 @@ function formatQuantity(text) {
         });
 }
 
-document.querySelectorAll("time").forEach(formatLocalDateTime);
-document.querySelectorAll("[data-quantity]").forEach(node => {
-    node.textContent = formatQuantity(node.textContent.trim());
-});
+// Fragments are localized before insertion, exactly once per measurement.
+function localize(root) {
+    root.querySelectorAll("time").forEach(formatLocalDateTime);
+    root.querySelectorAll("[data-quantity]").forEach(node => {
+        node.textContent = formatQuantity(node.textContent.trim());
+    });
+    root.querySelectorAll("[data-seconds]").forEach(node => {
+        const n = Number(node.textContent);
+        node.textContent = Number.isFinite(n) && n >= 0
+            ? measurement.format(Math.floor(n / 60)) + " min " + measurement.format(Math.floor(n % 60)) + " s"
+            : "–";
+    });
+}
+localize(document);
+
+// The image itself defines its aspect ratio. Above 115% return to its
+// natural width in one step. No inline styles are needed under the CSP.
+const library = document.querySelector(".library");
+function configureLibrary() {
+    function resizeLibrary() {
+        const factor = innerWidth * library.naturalHeight / (innerHeight * library.naturalWidth);
+        document.body.classList.toggle("stretch", factor >= 1 && factor <= 1.15);
+        document.body.classList.toggle("wide", factor > 1.15);
+    }
+    resizeLibrary();
+    window.addEventListener("resize", resizeLibrary);
+}
+if (library.naturalWidth) configureLibrary();
+else library.addEventListener("load", configureLibrary);
 
 // The fixed menu is a sibling of the only page scroller. Route page keys
 // there even before the user clicks within it. Keep native form controls.
