@@ -62,6 +62,59 @@ class Ddns(unittest.TestCase):
         unit=(ROOT/"systemd/artimes-ddns.service").read_text()
         self.assertNotIn("ConditionPathExists=/run/artimes-publish",unit)
 
+    def test_lookup_is_dns_only_and_distinguishes_failure_from_absence(self):
+        def answer(name, kind):
+            if kind == "AAAA":
+                raise OSError("timeout")
+            return []
+        with (patch("ddns.resolve", side_effect=answer), patch("ddns.public_ip") as ip,
+              patch("ddns.https") as send):
+            self.assertEqual(ddns.lookup(self.name), {"A": [], "AAAA": None})
+            ip.assert_not_called()
+            send.assert_not_called()
+
+    def test_views_follow_pending_change_without_mutating_updater(self):
+        from network import Network
+        from threading import Lock
+        from types import SimpleNamespace
+        monitor = Network(SimpleNamespace(ddns_lock=Lock(), manager=SimpleNamespace(directory=self.temp)))
+        (self.temp/"packages.json").write_text(json.dumps(dict(nextcloud=dict(
+            installed=True, desired=True, domain=self.name))))
+        ddns.CONFIG.write_text(json.dumps(dict(self.config, families=["A"])))
+        with (patch("ddns.time.time", return_value=1000) as clock,
+              patch("ddns.resolve", side_effect=lambda name,k: ["8.8.4.4"] if k=="A" else []),
+              patch("ddns.public_ip", return_value=self.ip[4]), patch("ddns.https", return_value="good") as send,
+              patch("network.query", return_value={"A":["8.8.4.4"],"AAAA":[]}) as query):
+            original = json.dumps(ddns.poll(ddns.load(ddns.CONFIG), {}))
+            ddns.RESULT.write_text(original)
+            monitor.next_ddns = float("inf")
+            for instant in (1015, 1030):
+                clock.return_value = instant
+                monitor.dns_tick(False)
+            self.assertTrue(monitor.lookup(cached=True)["following"])
+            self.assertEqual(query.call_count, 2)
+            query.assert_called_with({"domain":self.name}, timeout=12, lookup=True)
+            clock.return_value = 1300
+            monitor.lookup(follow=True)
+            self.assertEqual(query.call_count, 2)
+            clock.return_value = 1045
+            query.return_value = {"A":[self.ip[4]],"AAAA":[]}
+            monitor.dns_tick(False)
+            monitor.dns_tick(False)
+            self.assertFalse(monitor.lookup(cached=True)["following"])
+            self.assertEqual(query.call_count, 3)
+            for _ in range(2):
+                result = monitor.lookup()["result"]
+                self.assertTrue(result["ready"])
+                self.assertIn("dns_checked",result)
+                self.assertEqual(result["records"]["A"]["confirmed"],1000)
+            self.assertEqual(query.call_count, 5)
+            self.assertEqual(ddns.RESULT.read_text(), original)
+            send.assert_called_once()
+            self.start.assert_not_called()
+            query.side_effect = OSError("offline")
+            self.assertFalse(monitor.lookup()["result"]["ready"])
+
     def test_strict_settings(self):
         for changed in (dict(domain="evil.example.org"), dict(A=False, AAAA=False),
                         dict(login="name:other"), dict(interval=0), dict(token="")):

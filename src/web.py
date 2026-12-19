@@ -331,8 +331,11 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
                     fields[kind] = request.forms.get(kind) == "yes"
                 storage_call("ddns", **fields)
                 redirect("/ddns", 303)
+            elif request.query.get("observation") == "1":
+                # Only the open status card polls the monitor's latest answer.
+                data = storage_call("ddns", action="observation")
             else:
-                data = storage_call("ddns", action="status")
+                data = storage_call("ddns", action="lookup")
         except StorageError as error:
             message = str(error)
         except (OSError, ValueError, KeyError):

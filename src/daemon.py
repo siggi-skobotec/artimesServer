@@ -77,6 +77,8 @@ class StorageAPI:
         require(manager is not None, "Speicherjournal nicht lesbar. Keine Speicherfreigabe.", 1306)
         if operation == "storage.ddns":
             action = request.get("action")
+            if action in ("lookup", "observation"):
+                return self.network.lookup(cached=action == "observation")
             if action == "recheck":
                 return self.network.recheck()
             if action not in ("status", "save", "check", "disable"):

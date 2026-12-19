@@ -555,8 +555,19 @@ class Nextcloud(Package):
     def due(self, now):
         """The timer only acts in the current local slot. No daytime update catch-up."""
         r = self.record
-        if not r.get("installed") or not r.get("desired") or r.get("interrupted") or r.get("pending"):
+        if not r.get("installed") or not r.get("desired"):
             return None
+        if r.get("pending") or r.get("updating") or r.get("operation"):
+            return None
+        if r.get("interrupted"):
+            # Earlier versions marked a failed boot as permanently interrupted.
+            # Only the known pre-migration conflict may enter the normal guarded
+            # start path. Never clear a marker or trigger checkpoint recovery here.
+            legacy_conflict = (r["interrupted"] == "start" and r.get("configured")
+                               and not r.get("front_range")
+                               and r.get("error", "").startswith("[AS-2091]"))
+            if not legacy_conflict:
+                return None
         # A running legacy installation also needs one controlled start.
         # Mark completion only after a successful launch, never on a stop.
         if r.get("front_range") != FRONT["ip_range"]:

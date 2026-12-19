@@ -11,7 +11,7 @@
     % if not data['domain']:
       <p>Richten Sie zuerst unter Anwendungen eine Nextcloud mit öffentlichem Domainnamen ein.</p>
     % else:
-      <section id="domain-test">
+      <section id="domain-test" data-follow="{{'yes' if data.get('following') else 'no'}}">
         <div class="line">
           <strong>{{data['domain']}}</strong>
           % if data['active']:
@@ -40,7 +40,12 @@
         % end
         <small role="status">{{'Manuell geprüft · keine DNS-Einträge geändert.' if data.get('preview') else ''}}</small>
         % if result:
-          <p>{{'Letzter gespeicherter Stand' if data['overdue'] or not data['active'] else 'Zuletzt geprüft am'}} <time>{{result['checked']}}</time></p>
+          % if result.get("dns_checked"):
+            <p>Öffentliches DNS abgefragt · <time>{{result['dns_checked']}}</time></p>
+          % end
+          % if result.get("checked"):
+            <p>{{'Letzter gespeicherter Stand' if data['overdue'] or not data['active'] else 'Zieladresse und Zertifikat geprüft'}} · <time>{{result['checked']}}</time></p>
+          % end
           % for kind,row in result['records'].items():
             <h2>{{'IPv4 · A' if kind == 'A' else 'IPv6 · AAAA'}}</h2>
             <dl>
@@ -49,7 +54,7 @@
               <div><dt>Abgleich</dt><dd>{{row['message']}}</dd></div>
             </dl>
             % if row['updated'] or row['changed']:
-              <p>IP-Wechsel · <time>{{row['changed'] or '–'}}</time> · Joker-Bestätigung · <time>{{row['updated'] or '–'}}</time></p>
+              <p>IP-Wechsel erkannt · <time>{{row['changed'] or '–'}}</time> · Joker-Bestätigung · <time>{{row['updated'] or '–'}}</time></p>
             % end
           % end
         % end
@@ -98,7 +103,7 @@
                 % end
               </select></label>
             </div>
-            <p>Prüfung alle fünf Minuten. Wiederholte Updates frühestens nach fünf Minuten. ArtimesServer ermittelt die Adresse bei Joker und prüft den öffentlichen DNS-Stand über Google Public DNS. Bei Abweichungen aktualisiert er die ausgewählten Einträge.</p>
+            <p>DNS-Abfrage bei jedem Seitenaufruf. Nach einer Joker-Bestätigung prüft der Server bis zu fünf Minuten lang alle 15 Sekunden nach. Die Zieladresse wird alle fünf Minuten geprüft. ArtimesServer ermittelt die Adresse bei Joker und prüft den öffentlichen DNS-Stand über Google Public DNS. Bei Abweichungen aktualisiert er die ausgewählten Einträge.</p>
           % end
           <label>ArtimesServer-Passwort für admin<input type="password" name="password" required autocomplete="current-password" maxlength="256"></label>
           <div class="line">

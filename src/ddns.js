@@ -36,3 +36,33 @@ document.addEventListener("submit", async event => {
         button.disabled = false;
     }
 });
+
+// Only refresh the card while the server is waiting for DNS propagation.
+// Multiple browsers share the same resolver queries. Never overwrite a
+// manual check or edits to the configuration form below the card.
+async function followDns() {
+    const card = document.querySelector('#domain-test[data-follow="yes"]');
+    if (!card) return;
+    if (!document.hidden && !card.querySelector("button:disabled")) {
+        try {
+            const response = await fetch("/ddns?observation=1", {
+                cache:"no-store", signal:AbortSignal.timeout(10000)
+            });
+            if (!response.ok) throw new Error();
+            const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+            const updated = doc.getElementById("domain-test");
+            if (!updated) return;
+            if (card.isConnected && !card.querySelector("button:disabled")) {
+                localize(updated);
+                card.replaceWith(updated);
+            }
+        } catch {
+            if (card.isConnected && !card.querySelector("button:disabled")) {
+                card.querySelector("[role=status]").textContent = "DNS-Status konnte nicht aktualisiert werden.";
+            }
+        }
+    }
+    setTimeout(followDns, 15000);
+}
+
+setTimeout(followDns, 15000);

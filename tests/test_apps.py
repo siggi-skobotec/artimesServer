@@ -400,6 +400,20 @@ class Updates(unittest.TestCase):
             pkg.record["desired"] = False
             self.assertIsNone(pkg.due(now))
 
+    def test_legacy_conflict_retries_only_the_known_interrupted_start(self):
+        from datetime import datetime
+        pkg = self.package()
+        pkg.record.update(interrupted="start", error="[AS-2091] Ein lokaler Port ist belegt.")
+        now = datetime(2026, 12, 19, 22, 45)
+        self.assertEqual(pkg.due(now), "start")
+        self.assertEqual(pkg.record["interrupted"], "start")
+        for blocked in (dict(interrupted="update"), dict(interrupted="recover"),
+                        dict(error="[AS-2029] Vorgang unterbrochen."), dict(configured=False),
+                        dict(front_range="172.30.221.128/25"), dict(pending={"id":"rollback"}),
+                        dict(updating=True), dict(operation="stop"), dict(desired=False)):
+            with self.subTest(blocked=blocked), patch.dict(pkg.record, blocked):
+                self.assertIsNone(pkg.due(now))
+
     def test_calendar_skips_stopped_and_late(self):
         from datetime import datetime
         pkg = self.package()

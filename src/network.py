@@ -25,7 +25,7 @@ DNS_STATES = dict(current="Aktuell", pending="Aktualisierung läuft", warning="V
                   error="Fehler", disabled="Nicht konfiguriert", unknown="Unbekannt")
 
 
-def query(options, timeout=14, *, preview=False):
+def query(options, timeout=14, *, preview=False, lookup=False):
     # The daemon has no IP sockets. A disposable systemd user receives
     # only public information on stdin, never the CA directory or credentials.
     command = ["systemd-run", "--quiet", "--wait", "--pipe", "--collect",
@@ -34,8 +34,9 @@ def query(options, timeout=14, *, preview=False):
                "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes",
                "-p", "CapabilityBoundingSet=", "-p", f"RuntimeMaxSec={timeout}s",
                "/usr/bin/python3"]
-    if preview:
-        command.extend(["-EsB", str(Path(__file__).with_name("ddns.py")), "--preview"])
+    if preview or lookup:
+        mode = "--lookup" if lookup else "--preview"
+        command.extend(["-EsB", str(Path(__file__).with_name("ddns.py")), mode])
     else:
         command.extend(["-IB", str(Path(__file__).with_name("network_probe.py"))])
     output = subprocess.run(command, input=json.dumps(options).encode(), timeout=timeout+3,
@@ -179,6 +180,7 @@ class Network:
         self.last_tick = None
         self.next_preview = 0
         self.next_ddns = 0
+        self.observation = None
         self.last_renewal = None
 
     def snapshot(self):
@@ -322,9 +324,10 @@ class Network:
         if self.api.manager:
             status = ddns.control(self.api.manager.directory, {"action":"status"})
             if status["bound"]:
+                self.use_observation(status)
                 rows = status["result"].get("records",{})
                 d.update(records=rows, families=status["families"],dns_stale=status["overdue"] or not rows or not status["active"],
-                         dns_domain=status["domain"], dns_checked=status["result"].get("checked"))
+                         dns_domain=status["domain"], dns_checked=status["result"].get("dns_checked") or status["result"].get("checked"))
                 for kind,row in rows.items():
                     old = self.cached.get("records",{}).get(kind,{})
                     if row.get("attempt") and row["attempt"] != old.get("attempt"):
@@ -347,6 +350,44 @@ class Network:
             self.last_public = now
             self.public_worker = threading.Thread(target=self.remote,args=(name,),daemon=True)
             self.public_worker.start()
+
+    def use_observation(self, status):
+        # Never apply a result from another domain or an older updater run.
+        snapshot = self.observation
+        if status["active"] and snapshot:
+            key, answers, checked = snapshot
+            if key == (status["domain"], status["result"].get("epoch")):
+                ddns.show_dns(status, answers, checked)
+
+    def lookup(self, follow=False, cached=False):
+        """A page view always resolves DNS. The monitor only follows pending changes."""
+        with self.api.ddns_lock:
+            status = ddns.control(self.api.manager.directory, {"action":"status"})
+        if not status["active"]:
+            return status
+        if follow or cached:
+            self.use_observation(status)
+            status["following"] = self.waiting(status)
+            if cached or not status["following"]:
+                return status
+
+        # Do not hold the controller lock while waiting for the resolver.
+        key = (status["domain"], status["result"].get("epoch"))
+        try:
+            answers = query(dict(domain=status["domain"]), timeout=12, lookup=True)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            answers = {}
+        checked = ddns.stamp()
+        self.observation = (key, answers, checked)
+        ddns.show_dns(status, answers, checked)
+        status["following"] = self.waiting(status)
+        return status
+
+    @staticmethod
+    def waiting(status):
+        now = time.time()
+        rows = status["result"].get("records", {}).values()
+        return any(ddns.awaiting_dns(row, now) for row in rows)
 
     def recheck(self):
         """One admin action, no browser-provided destination or write authority."""
@@ -376,11 +417,14 @@ class Network:
                 # Limit retries even if the worker crashes before persisting
                 # its next deadline. Keep manual and address-change checks.
                 now = time.monotonic()
-                if not force and now < self.next_ddns:
-                    return
-                action = "check" if force else "tick"
-                if ddns.control(self.api.manager.directory, {"action":action}).get("started"):
-                    self.next_ddns = now + ddns.POLL_SECONDS
+                if force or now >= self.next_ddns:
+                    action = "check" if force else "tick"
+                    if ddns.control(self.api.manager.directory, {"action":action}).get("started"):
+                        self.next_ddns = now + ddns.POLL_SECONDS
+                        self.observation = None
+                        return
+            # Reuse the 15-second network clock, even with no browser open.
+            self.lookup(follow=True)
         except Exception:
             logging.warning("DynDNS-Prüfung konnte nicht gestartet werden.")
 

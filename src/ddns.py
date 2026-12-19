@@ -4,6 +4,7 @@
 """Joker DynDNS2 for the installed cloud. Only the systemd worker uses IP sockets."""
 
 from base64 import b64encode
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from http.client import HTTPSConnection, HTTPException
 from ipaddress import ip_address, ip_interface
@@ -331,9 +332,60 @@ def poll(config: dict, old: dict) -> dict:
                 certificate=certificate(config["domain"]), next=now + POLL_SECONDS)
 
 
+def lookup(name: str) -> dict:
+    """Resolve both families without contacting Joker or probing the web server."""
+    name = domain_name(name)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = {kind: pool.submit(resolve, name, kind) for kind in TYPES}
+        answers = {}
+        for kind, job in jobs.items():
+            try:
+                answers[kind] = job.result()
+            except (OSError, HTTPException, ValueError, KeyError, TypeError):
+                # Empty means a confirmed absence. None means a failed lookup.
+                answers[kind] = None
+    return answers
+
+
+def awaiting_dns(row: dict, now: float) -> bool:
+    """Retry confirmed changes only within the original five-minute window."""
+    confirmed = row.get("confirmed")
+    return bool(confirmed and confirmed == row.get("attempt") and row.get("selected")
+                and row.get("pending_until") and not row.get("match")
+                and 0 <= now - confirmed < POLL_SECONDS)
+
+
+def show_dns(status: dict, answers: dict, checked: str) -> None:
+    """Overlay DNS on a private status copy. Preserve the updater's retry history."""
+    result = status["result"]
+    records = result.setdefault("records", {})
+    result["dns_checked"] = checked
+    now = time.time()
+    for kind in TYPES:
+        row = records.setdefault(kind, dict(ip="", changed="", updated="",
+                                            selected=kind in status["families"]))
+        addresses = answers.get(kind)
+        row.update(dns=addresses or [], match=False)
+        if addresses is None:
+            row.update(state="unknown", message="[AS-2306] DNS-Abfrage fehlgeschlagen.")
+        elif not row["selected"]:
+            row.update(match=not addresses, state="error" if addresses else "disabled",
+                       message="Noch veröffentlicht. Eintrag bei Joker prüfen." if addresses else "Nicht aktiv")
+        elif status["overdue"] or not row.get("ip"):
+            row.update(state="unknown", message="Keine aktuelle Zieladresse für den Vergleich.")
+        elif addresses == [row["ip"]]:
+            row.update(match=True, state="current", message="Stimmt überein")
+        elif len(addresses) > 1:
+            row.update(state="error", message="[AS-2308] Mehrere Zieladressen vorhanden.")
+        elif awaiting_dns(row, now):
+            row.update(state="pending", message="Von Joker bestätigt. Warte auf öffentliches DNS.")
+        elif not row.get("message", "").startswith(("[AS-2309]", "[AS-2310]", "[AS-2311]")):
+            row.update(state="error", message="DNS weicht von der Zieladresse ab.")
+    result["ready"] = all(row["match"] for row in records.values())
+
+
 def preview(name, families):
     """Check both record types concurrently without loading updater credentials."""
-    from concurrent.futures import ThreadPoolExecutor
     config = dict(domain=domain_name(name), families=families)
     now = int(time.time())
     with ThreadPoolExecutor(max_workers=3) as pool:
@@ -346,6 +398,10 @@ def preview(name, families):
 
 if __name__ == "__main__":
     import sys
+    if sys.argv[1:] == ["--lookup"]:
+        print(json.dumps(lookup(json.load(sys.stdin)["domain"])))
+        raise SystemExit(0)
+
     if sys.argv[1:] == ["--preview"]:
         options = json.load(sys.stdin)
         print(json.dumps(preview(options["domain"], options["families"])))

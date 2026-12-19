@@ -552,6 +552,7 @@ class Browser(unittest.TestCase):
         self.storage.return_value = data
         self.assertEqual(self.call("/ddns"), 200)
         self.assertIn('name="AAAA" value="yes" checked', self.body)
+        self.storage.assert_called_with("ddns",action="lookup")
         self.assertIn("Erneut prüfen",self.body)
         self.assertEqual(self.call("/ddns",dict(action="recheck",csrf=self.token(),domain="ignored.example.org")),200)
         self.storage.assert_called_with("ddns",action="recheck")
