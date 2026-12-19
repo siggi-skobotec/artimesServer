@@ -89,7 +89,7 @@ class Backup(unittest.TestCase):
         data = dict(root="/sim", packages=[], installed=True, active=True, running=False,
                     error="", used=0, ram=0, version="", compose="", backup=backup.view(self.pools, {}))
         def render():
-            return page.render(data=data, csrf="test", message="", confidential="", size=str)
+            return page.render(assets="/assets/test", data=data, csrf="test", message="", confidential="", size=str)
         self.assertIn("main, more", render())
         self.assertIn("backup_init", render())
         data["backup"] = backup.view(self.pools, self.record)

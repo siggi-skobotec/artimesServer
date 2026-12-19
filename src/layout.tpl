@@ -7,10 +7,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ArtimesServer · {{title}}</title>
-  <link rel="stylesheet" href="/style.css">
-  <script defer src="/layout.js"></script>
+  <link rel="stylesheet" href="{{assets}}/style.css">
+  <script defer src="{{assets}}/layout.js"></script>
   % if script:
-    <script defer src="{{script}}"></script>
+    <script defer src="{{assets}}{{script}}"></script>
   % end
 </head>
 <body>
@@ -22,15 +22,18 @@
         % links.extend([('/storage', 'disk', 'Speicher verwalten'), ('/docker', 'cube', 'Docker'), ('/ddns', 'sys', 'DDNS & HTTPS')])
       % end
       % for url,icon,label_text in links:
-        <a class="nav-link" href="{{url}}" {{!'aria-current="page"' if url == active else ''}}>
-          <svg class="ico" aria-hidden="true" focusable="false"><use href="/artimes-icons.svg#{{icon}}"></use></svg>
+        <a class="nav-link" title="{{label_text}}" href="{{url}}" {{!'aria-current="page"' if url == active else ''}}>
+          <svg class="ico" aria-hidden="true" focusable="false"><use href="{{assets}}/artimes-icons.svg#{{icon}}"></use></svg>
           <span>{{label_text}}</span>
         </a>
       % end
       <form action="/logout" method="post">
         <input type="hidden" name="csrf" value="{{csrf}}">
         <small>{{role.upper()}}</small>
-        <button>Abmelden</button>
+        <button title="Abmelden">
+          <svg class="ico" aria-hidden="true"><use href="{{assets}}/artimes-icons.svg#logout"></use></svg>
+          <span>Abmelden</span>
+        </button>
       </form>
     </nav>
   % end
@@ -45,7 +48,7 @@
               % end
               <h1>{{title}}</h1>
             </div>
-            <a href="{{active}}">Status aktualisieren</a>
+            <a class="refresh" href="{{active}}">Status aktualisieren</a>
           </div>
         </section>
       % end

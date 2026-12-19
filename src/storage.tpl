@@ -54,9 +54,9 @@
           </details>
         % end
         <details>
-          <summary><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#log"></use></svg>Protokoll · {{job['id']}}</summary>
+          <summary><svg class="ico" aria-hidden="true"><use href="{{assets}}/artimes-icons.svg#log"></use></svg>Protokoll · {{job['id']}}</summary>
           % for stamp,phase,text in job['log']:
-            <p>{{phase}} · {{text}}</p>
+            <p><time data-epoch>{{stamp}}</time> · {{phase}} · {{text}}</p>
           % end
         </details>
       </section>
@@ -80,10 +80,10 @@
           % if pool['mode'] == 'RAID0':
             <p role="alert">RAID0 ist nicht redundant. Ein Laufwerksausfall gefährdet alle Daten.</p>
           % end
-          <p>{{size(pool['gross'])}} brutto · ca. {{size(pool['net'])}} netto vor Metadaten und Reserven</p>
+          <p><span data-quantity>{{size(pool['gross'])}}</span> brutto · ca. <span data-quantity>{{size(pool['net'])}}</span> netto vor Metadaten und Reserven</p>
           % for member in pool['members']:
             <p>
-              <b>{{member['path']}} · {{disk_caption(member)}}</b> · {{size(member['size'])}}
+              <b>{{member['path']}} · {{disk_caption(member)}}</b> · <span data-quantity>{{size(member['size'])}}</span>
               % if member['serial'] and member['serial'] != member['identity']:
                 · Seriennummer {{member['serial']}}
               % end
@@ -148,7 +148,7 @@
                 % reason = disk['blocked']
                 <label class="device">
                   <input type="checkbox" name="devices-{{i}}" value="{{disk['key']}}" {{'disabled' if reason else ''}} {{'checked' if disk['key'] in row.get('devices',[]) else ''}}>
-                  {{disk['path']}} · {{disk_caption(disk)}} · {{size(disk['size'])}} · {{disk['identity']}}
+                  {{disk['path']}} · {{disk_caption(disk)}} · <span data-quantity>{{size(disk['size'])}}</span> · {{disk['identity']}}
                   % if reason:
                     <b class="badge system">{{'SYSTEM · geschützt' if disk['system'] else reason}}</b>
                   % end

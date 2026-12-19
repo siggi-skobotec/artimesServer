@@ -29,7 +29,7 @@
           % end
         </div>
         % if result:
-          <p>Zuletzt geprüft am {{result['checked']}}</p>
+          <p>Zuletzt geprüft am <time>{{result['checked']}}</time></p>
           % for kind,row in result['records'].items():
             <h2>{{'IPv4 · A' if kind == 'A' else 'IPv6 · AAAA'}}</h2>
             <dl>
@@ -38,13 +38,13 @@
               <div><dt>Abgleich</dt><dd>{{row['message']}}</dd></div>
             </dl>
             % if row['updated'] or row['changed']:
-              <p>IP-Wechsel · {{row['changed'] or '–'}} · Joker-Bestätigung · {{row['updated'] or '–'}}</p>
+              <p>IP-Wechsel · <time>{{row['changed'] or '–'}}</time> · Joker-Bestätigung · <time>{{row['updated'] or '–'}}</time></p>
             % end
           % end
         % end
         <h2>HTTPS · Caddy</h2>
         % if tls.get('trusted'):
-          <p>{{tls['issuer']}} · Gültig bis {{tls['expiry']}} · Automatische Erneuerung durch Caddy</p>
+          <p>{{tls['issuer']}} · Gültig bis <time>{{tls['expiry']}}</time> · Automatische Erneuerung durch Caddy</p>
           % if tls['soon']:
             <p role="alert">Das Zertifikat läuft in weniger als 14 Tagen ab. Caddy-Protokoll prüfen.</p>
           % end

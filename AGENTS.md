@@ -4,6 +4,8 @@ KISS hat Vorrang. Eine standardisierte Stand-alone-Appliance für Privatpersonen
 
 ## Geltung und Arbeitsweise
 
+- Für Gestaltung und Prüfung der Weboberfläche gilt die [Desktop-Designrichtlinie](docs/anforderungen.md#designrichtlinie-für-die-weboberfläche). Mobile Ansichten sind eine separate, optionale Aufgabe.
+
 - Eigene Quell-, Konfigurations- und Testdateien ausführlich auf Englisch kommentieren. Zweck, Annahmen und Folgen erklären. Logische Schritte mit Leerzeilen trennen und komplexe Bedingungen aufteilen. Besonders bei `install.sh` hat Lesbarkeit Vorrang.
 - Beim Wegfall einer verwalteten Datei ihren historischen Zielpfad in `src/deploy.py` für spätere Updates erhalten. Löschungen nur für unveränderte, durch das bisherige Manifest belegte Kopien vorsehen und mit synthetischen Daten testen.
 

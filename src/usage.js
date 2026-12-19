@@ -7,7 +7,6 @@
 // Keep one minute in this tab only. Each slot spans two seconds and uses
 // the same 0–100 % scale, even when the server is almost idle.
 const interval = 2000;
-const percent = new Intl.NumberFormat("de-DE", {maximumFractionDigits: 1});
 
 function chart(id) {
     const card = document.getElementById(id);
@@ -25,7 +24,7 @@ function chart(id) {
     const history = [];
     return (value, detail) => {
         const valid = Number.isFinite(value) && value >= 0 && value <= 100;
-        card.querySelector("strong").textContent = valid ? percent.format(value) + " %" : "–";
+        card.querySelector("strong").textContent = valid ? percentage.format(value / 100) : "–";
         card.querySelector(".usage-detail").textContent = detail || "Messwert nicht verfügbar";
 
         const now = performance.now();
@@ -66,7 +65,7 @@ async function refresh() {
         if (!response.ok) throw new Error();
         const data = await response.json();
         cpu(data.cpu, data.cpu === null ? "Warte auf CPU-Messwerte …" : "Über alle CPU-Kerne");
-        ram(data.ram, data.detail);
+        ram(data.ram, data.detail && formatQuantity(data.detail));
     } catch {
         cpu(null);
         ram(null);

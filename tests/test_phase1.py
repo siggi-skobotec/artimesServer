@@ -375,7 +375,8 @@ class Browser(unittest.TestCase):
             self.headers = {k.lower(): v for k,v in headers}
             if "set-cookie" in self.headers:
                 self.cookie = self.headers["set-cookie"].split(";")[0]
-        self.body = b"".join(self.app(env, start)).decode()
+        self.payload = b"".join(self.app(env, start))
+        self.body = "" if self.headers.get("content-type") == "image/png" else self.payload.decode()
         self.assertNotEqual(self.code, 500, env["wsgi.errors"].getvalue())
         return self.code
 
@@ -395,6 +396,33 @@ class Browser(unittest.TestCase):
         self.assertNotEqual(old, self.cookie)
         self.assertEqual(self.call("/"), 200)
         self.assertEqual(self.headers["referrer-policy"], "same-origin")
+
+    def test_static_bundle_is_the_only_immutable_response(self):
+        # Obtain the prefix from the real login template. A stale digest must
+        # never serve new bytes or make an error page publicly cacheable.
+        self.call("/login")
+        self.assertEqual(self.headers["cache-control"], "no-store")
+        prefix = re.search(r'href="(/assets/[a-f0-9]{64})/style.css"', self.body)[1]
+        for name in ("style.css", "layout.js", "usage.js", "private.js", "artimes-icons.svg",
+                     "warning.svg", "chevron-right.svg", "artimes-bibliothek.png"):
+            self.assertEqual(self.call(prefix + "/" + name), 200)
+            self.assertEqual(self.payload, (web.HERE / name).read_bytes())
+            self.assertEqual(self.headers["cache-control"], "public, max-age=31536000, immutable")
+            self.assertNotIn("set-cookie", self.headers)
+        for path in (prefix + "/web.py", prefix + "0/style.css"):
+            self.assertEqual(self.call(path), 404)
+            self.assertEqual(self.headers["cache-control"], "no-store")
+        self.assertEqual(self.call("/style.css"), 200)
+        self.assertEqual(self.headers["cache-control"], "no-store")
+        self.assertEqual(self.call(prefix + "/style.css", scheme="http"), 400)
+        self.assertEqual(self.headers["cache-control"], "no-store")
+
+        # Changing a transitive dependency must invalidate the CSS URL too.
+        original = Path.read_bytes
+        with patch.object(Path, "read_bytes", lambda p: original(p) + (b"!" if p.suffix == ".png" else b"")):
+            self.app = web.create_app(8443, fixture, preferences=self.preferences)
+        self.call("/login")
+        self.assertNotIn(prefix, self.body)
 
     def test_linux_usage_fields(self):
         # Ignore guest time already included in user/nice and count reclaimable
@@ -477,7 +505,7 @@ class Browser(unittest.TestCase):
         self.assertLess(overview.index("Speicherpools"), overview.index("Physische Datenträger"))
         self.assertNotIn("/dev/nvme", overview)
         self.assertIn("/dev/vda", overview)
-        self.assertIn("1 Warnungen", overview)
+        self.assertIn("1 Warnung", overview)
         self.assertEqual(overview.count("shared</"), 1)
         self.assertEqual(self.call("/storage"), 200)
 
@@ -676,7 +704,7 @@ class Browser(unittest.TestCase):
             self.assertEqual(self.call("/login", form), 403)
             verify.assert_not_called()
         self.assertIn("Herkunft der Anfrage", self.body)
-        self.assertIn('href="/style.css"', self.body)
+        self.assertRegex(self.body, r'href="/assets/[a-f0-9]{64}/style[.]css"')
         self.assertIn('href="/login"', self.body)
         self.assertNotIn(self.password, self.body)
         self.assertNotIn(form["csrf"], self.body)

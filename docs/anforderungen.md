@@ -56,6 +56,12 @@ Vollständig auf dem Ubuntu-Host betreiben. Management unabhängig von Container
 - **ADMIN** erhält zusätzlich die vollständige Hardware- und SMART-Ansicht, Poolverwaltung, Assistenten, USB-Medienverwaltung, Aufträge, Wartungsmodus, Systemkonfiguration, Updates, Fehler und Diagnose sowie später Docker-, Anwendungs- und Backupkonfiguration.
 - Bei Ausfall des Daemons Diagnose mit Verbindungszustand zeigen. Veraltete Werte mit Messzeit markieren. Keine vorgetäuschten Erfolge. Bei Ausfall des Webdienstes laufen Aufträge autonom weiter. Fortschritt nach neuer Anmeldung über persistente Job-ID abrufen.
 
+### Designrichtlinie für die Weboberfläche
+
+Die Oberfläche ist primär für Desktop- und Notebook-Bildschirme ausgelegt. Die Zielgrößen sind **HD, Full HD, WQHD und 4K** mit den Seitenverhältnissen **16:9, 16:10 und 3:2**. Auch Ultrawide und schmale Browserfenster bei unterschiedlichen Zoomstufen berücksichtigen. Maßgeblich ist die verfügbare Fläche in CSS-Pixeln. Bei Layoutänderungen in diesen Formaten prüfen, ob Navigation, Inhalte und Bedienelemente lesbar und ohne Überlappungen erreichbar bleiben.
+
+Tablets und Smartphones gehören derzeit nicht zum Prüfumfang. Ob eine mobile Bedienung für die Serververwaltung sinnvoll ist, bleibt offen. Bei Bedarf erhalten Tablets und Smartphones jeweils eigene kompakte Templates, die auf die Aufgaben und Bedienung am jeweiligen Gerät zugeschnitten sind.
+
 ### Inventar in der ADMIN-Ansicht
 
 Hersteller, Produkt, Rechner-/Boardtyp, CPU, Architektur, RAM, OS-Version und Anzahl relevanter physischer Geräte ausgeben. Nicht verfügbare Daten kennzeichnen. Virtuelle und temporäre Geräte standardmäßig ausblenden, Abhängigkeiten über Details sichtbar machen. ADMIN kann eindeutig zugeordnete Laufwerke für beide Webansichten aus- und einblenden. Inventar, Systemschutz und echte Warnungen bleiben erhalten. SYSTEM und alle geschützten Träger eindeutig kennzeichnen. LVM, mdadm, ZFS und sonstige Fremdverbünde nur anzeigen.

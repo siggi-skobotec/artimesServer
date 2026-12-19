@@ -4,40 +4,44 @@
 
 :root {
   color-scheme: dark;
-  --night: #10131b;
-  --panel: rgb(20 26 42 / 95%);
-  --raised: #23283b;
-  --brass: #c4996c;
-  --gold: #f8c07f;
-  --cream: #fae3b6;
-  --ink: #fff6e7;
-  --muted: #d4c7c4;
-  --focus: #b5ccff;
-  --ok: #96debf;
-  --warn: #ffcb75;
-  --error: #ffa098;
-  --rule: rgb(215 202 186 / 18%);
-  --frame: rgb(196 153 108 / 58%);
-  --start: 19vh;
-  --fade-from: 15vh;
-  --fade-to: calc(var(--start) - .4vh);
-  --nav-left: 2vw;
-  --nav-width: 13.5vw;
-  --stack-left: calc(50vw - 46vh);
-  --stack-right: calc(50vw - 40.5vh);
-  --gutter: clamp(14px, 1.8vh, 30px);
-  --inset: clamp(18px, 2.85vh, 46px);
-  --radius: clamp(7px, .95vh, 13px);
-  font: clamp(14px, 1.83vh, 23px)/1.44 system-ui, -apple-system, "Segoe UI", sans-serif;
-  color: var(--ink);
-  background: var(--night);
-  font-variant-numeric: tabular-nums;
-}
-@media (max-aspect-ratio: 5/3) {
-  :root { --nav-left: 2.5vw; --nav-width: 15.5vw; }
-}
-@media (max-aspect-ratio: 31/20) {
-  :root { --nav-left: 1.5vw; --nav-width: 16vw; }
+  /* Shared palette, type scale and spacing for all management views. */
+  --night:#0c1019;
+  --panel:rgb(17 24 37 / 95%);
+  --raised:#202b3e;
+  --brass:#c4996c;
+  --gold:#edc58b;
+  --cream:#ffe5b5;
+  --ink:#edf1f7;
+  --muted:#b3bfd0;
+  --focus:#91ceff;
+  --ok:#92dfbe;
+  --warn:#ffc468;
+  --error:#ff9894;
+  --rule:rgb(189 208 234 / 16%);
+  --frame:rgb(216 174 114 / 43%);
+  --shadow:rgb(3 5 10 / 28%);
+  --active:rgb(248 192 127 / 12%);
+  --hover:rgb(255 246 231 / 7%);
+  --track:#425570;
+  --field:#78869b;
+  --opaque:black;
+  --gutter:.75rem;
+  --inset:.9rem;
+  --radius:.45rem;
+  --nav-width:13.6rem;
+  --edge:max(1rem, 2vw);
+  --reserve:calc(var(--nav-width) + var(--edge) + var(--gutter));
+  --content:min(78rem, max(48rem, 54vw), 100vw - var(--reserve) - var(--edge));
+  --stack-left:max(var(--reserve), (100vw - var(--content)) / 2);
+  /* The lettering is baked into the original image. Scale both the
+     clear zone and the fade from the same reference height. */
+  --image-height:100vh;
+  --start:calc(var(--image-height) * .19);
+  --fade:calc(var(--image-height) * .04);
+  font:clamp(18px, .48vw, 21px)/1.38 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color:var(--ink);
+  background:var(--night);
+  font-variant-numeric:tabular-nums;
 }
 * {box-sizing: border-box}
 html,body {height:100%;margin:0;overflow:hidden}
@@ -51,75 +55,59 @@ svg {display:block}
 .ico {width:1.26em;height:1.26em;flex:none;color:var(--gold)}
 .library {
   position:fixed;inset:0;pointer-events:none;
-  background:var(--night) url("/artimes-bibliothek.png") center center / cover no-repeat;
+  background:var(--night) url("artimes-bibliothek.png") center top / auto var(--image-height) no-repeat;
 }
 
-/* The second mask keeps the native scrollbar opaque at every offset. */
+/* Place the scrollport below the artwork. An alpha mask fades content
+   without adding an overlay that might intercept clicks or wheel events. */
 #scroll {
-  position:fixed;inset:0;z-index:1;
-  overflow:auto;overflow-x:hidden;
-  scroll-padding-block: calc(var(--start) + .75rem) 2rem;
-  scrollbar-color: #b6926e rgb(16 19 27 / 70%);
-  scrollbar-width: thin;
-  --alpha: linear-gradient(to bottom,
-    transparent var(--fade-from),
-    rgb(0 0 0 / 14%) calc(var(--fade-from) + .85vh),
-    rgb(0 0 0 / 86%) calc(var(--fade-to) - .85vh),
-    #000 var(--fade-to));
-  -webkit-mask-image: var(--alpha),linear-gradient(#000,#000);
-  mask-image: var(--alpha),linear-gradient(#000,#000);
-  -webkit-mask-size: 100% 100%, 20px 100%;
-  mask-size: 100% 100%, 20px 100%;
-  -webkit-mask-position: top left,top right;
-  mask-position: top left,top right;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-}
-
-/* Block clicks on clipped content without capturing wheel events outside main. */
-#scroll::before {
-  content:"";position:fixed;inset:0 20px auto 0;
-  height:var(--fade-to);z-index:2;pointer-events:auto;
+  position:fixed;inset:calc(var(--start) - var(--fade)) 0 0;
+  overflow:auto;
+  scroll-padding-block:calc(var(--fade) + .5rem) 1rem;
+  scrollbar-color:var(--brass) transparent;
+  scrollbar-width:thin;
+  mask-image:linear-gradient(transparent, var(--opaque) var(--fade));
 }
 #scroll:focus-visible {outline-offset:-3px}
 .stack {
-  position:relative;
   margin-left:var(--stack-left);
-  width:calc(100vw - var(--stack-left) - var(--stack-right));
-  padding-block:var(--start) max(5vh,2.5rem);
+  width:var(--content);
+  padding-block:var(--fade) 2rem;
   display:flex;flex-direction:column;gap:var(--gutter);
 }
-@supports not ((mask-image:linear-gradient(transparent,black)) or (-webkit-mask-image:linear-gradient(transparent,black))) {
-  #scroll {top:var(--start);scroll-padding-top:.8rem}
-  .stack {padding-top:0}
-}
+.stack:has(> .login) {width:min(26rem, 94vw);margin-inline:auto}
 .surface, .stack > :is(section, details, p, a, noscript) {
   color:var(--ink);
   background-color:var(--panel);
   border:1px solid var(--frame);
   border-radius:var(--radius);
-  box-shadow:0 4px 14px rgb(3 5 10 / 25%);
+  box-shadow:0 4px 14px var(--shadow);
 }
 
+/* Split the space beside the main column evenly around the menu. */
 .navigation {
-  position:fixed;top:var(--start);left:var(--nav-left);width:var(--nav-width);z-index:2;
+  position:fixed;
+  top:var(--start);
+  left:calc((var(--stack-left) - var(--nav-width)) / 2);
+  width:var(--nav-width);
+  z-index:2;
   max-height:calc(100vh - var(--start) - 2vh);
   overflow:auto;scrollbar-width:thin;scrollbar-color:var(--brass) transparent;
   padding:.48rem .46rem;
-  font-size:clamp(14px,1.77vh,22px);
-  background-color:rgb(17 22 35 / 96%);
+  font-size:1rem;
+
 }
 .nav-link {
-  display:flex;gap:.78em;align-items:center;
-  text-align:left;width:100%;min-height:max(29px,4.03vh);
-  padding:.36em .74em;line-height:1.2;border-radius:4px;
+  display:flex;gap:.55em;align-items:center;
+  text-align:left;width:100%;min-height:2.2rem;
+  padding:.36em .5em;line-height:1.2;border-radius:4px;
   overflow-wrap:anywhere;letter-spacing:.002em;
 }
 .nav-link .ico {width:1.23em;height:1.23em}
-.nav-link:hover {background:#fff6e711}
+.nav-link:hover {background:var(--hover)}
 .nav-link:focus-visible {outline-offset:-2px}
 .nav-link[aria-current] {
-  color:var(--cream);background:rgb(248 192 127 / 13%);
+  color:var(--cream);background:var(--active);
   box-shadow:inset 3px 0 var(--gold);font-weight:600;
 }
 
@@ -128,15 +116,15 @@ svg {display:block}
 .stack > :is(section, details, p, a, noscript) {
   min-width: 0;
   flex: none;
-  padding: 1.28rem var(--inset);
+  padding: var(--inset);
   overflow-wrap: anywhere;
 }
 .stack > section, form, .planner section, .pool, .setup-guide {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1.05rem;
+  gap: .7rem;
 }
-.stack > :is(p, a, details, .compact) {padding-block: 1.02rem}
+.stack > :is(p, a, details, .compact) {padding-block: .65rem}
 .stack > .private-report:not(:has(details[open]:not([hidden]))) {display:none}
 .navigation form {
   margin: .45rem .7rem .2rem;
@@ -144,26 +132,26 @@ svg {display:block}
   border-top: 1px solid var(--rule);
   gap: .35rem;
 }
-.navigation button {background:none; color:var(--gold); padding:0; text-align:left}
+.navigation button {display:flex; align-items:center; gap:.55em; background:none; color:var(--gold); padding:0; text-align:left}
 .navigation button:hover, main a:hover, summary:hover {color:var(--cream); text-decoration:underline}
 .panel-head, .line, .legend, .partition-label {
   display:flex;
   align-items:center;
   flex-wrap:wrap;
-  gap:.65rem .9rem;
+  gap:.4rem .8rem;
 }
 .panel-head, .partition-label, .usage .line {justify-content:space-between}
 .line > *, .grid > *, .metrics > * {min-width:0; max-width:100%}
 h1,h2,h3 {text-wrap:balance; font-weight:600}
-h1 {font-size:1.73rem; line-height:1.22; letter-spacing:-.032em}
-h2, .planner > summary {color:var(--cream); font-size:1.28rem; line-height:1.28; letter-spacing:-.015em}
-h3 {font-size:1.01rem}
+h1 {color:var(--gold); font-size:1.5rem; line-height:1.22; letter-spacing:-.032em}
+h2, .planner > summary {color:var(--gold); font-size:1.1rem; line-height:1.28; letter-spacing:-.015em}
+h3 {font-size:1rem; color:var(--gold)}
 h2 .ico, summary .ico, .title-note .ico {display:inline-block; vertical-align:-.18em; margin-right:.45em; width:1.1em; height:1.1em}
 .title-note, small, dt, .usage-detail, .usage-axis, .partition-values, .pool-count, .legend {
-  font-size:.92rem;
+  font-size:.85rem;
   color:var(--muted);
 }
-.title-note {margin-top:.31rem}
+.title-note {margin-top:.16rem; font-size:.9rem}
 main a, summary {color:var(--gold); font-weight:500; cursor:pointer}
 main a {font-size:.94rem}
 summary {list-style:none}
@@ -176,7 +164,7 @@ summary::after {
   height:1.1em;
   margin-left:.4em;
   background:currentColor;
-  mask:url("/chevron-right.svg") center / contain no-repeat;
+  mask:url("chevron-right.svg") center / contain no-repeat;
 }
 details[open] > summary::after {transform:rotate(90deg)}
 details > :not(summary), .partition > *, .metrics h2, .usage-detail {margin-top:.55rem}
@@ -189,7 +177,7 @@ dl > div {
   grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);
   align-items:center;
   gap:.8rem;
-  padding:.66rem 0;
+  padding:.28rem 0;
 }
 dl > div + div {border-top:1px solid var(--rule)}
 dl > div:first-child {padding-top:0}
@@ -198,14 +186,14 @@ dd {text-align:right}
 .stack > .grid, .grid, .pool-members, .metrics {
   display:grid;
   grid-template-columns:repeat(2,minmax(0,1fr));
-  gap:1.2rem;
+  gap:1rem;
 }
-.metrics {grid-template-columns:repeat(3,minmax(0,1fr)); font-size:.92rem; color:var(--muted)}
-.metrics h2 {font-size:1.18rem; margin-block:.3rem; color:var(--ink)}
+.metrics {grid-template-columns:repeat(3,minmax(0,1fr)); font-size:.85rem; color:var(--muted)}
+.metrics h2 {font-size:1.35rem; margin-block:.18rem; color:var(--focus)}
 .metrics small {font-size:.8rem}
-.usage h2 {font-size:1rem}
-.usage strong {font-size:1.3rem; font-weight:600}
-.usage svg {width:100%; height:3.6rem; fill:var(--gold); background:var(--raised); margin-block:.55rem}
+.usage h2 {font-size:1.1rem}
+.usage strong {font-size:1.35rem; font-weight:600}
+.usage svg {width:100%; height:4rem; fill:var(--gold); background:repeating-linear-gradient(to top, var(--rule) 0 1px, transparent 1px 25%), var(--raised); margin-block:.35rem}
 #usage-ram svg {fill:var(--focus)}
 .usage-axis {font-size:.82rem}
 input,select,button {border-radius:5px; max-width:100%}
@@ -214,14 +202,14 @@ input,select {
   width:100%;
   margin-top:.32rem;
   background:var(--raised);
-  border:1px solid #87899a;
-  padding:.56em .75em;
+  border:1px solid var(--field);
+  padding:.36em .55em;
   line-height:1.3;
 }
 input[type=hidden] {display:none}
 input[type=checkbox] {display:inline-block; width:1em; height:1em; margin:0 .4em 0 0; accent-color:var(--gold); vertical-align:-.1em}
-input::placeholder {color:#b9bac6}
-button {background:var(--gold); color:var(--night); padding:.5em .9em; font-weight:600; justify-self:start}
+input::placeholder {color:var(--muted)}
+button {background:var(--gold); color:var(--night); padding:.38em .75em; font-weight:600; justify-self:start}
 button:hover {background:var(--cream)}
 button:disabled {cursor:not-allowed; background:var(--muted)}
 .hide-disk {background:var(--raised); color:var(--gold); border:1px solid var(--frame)}
@@ -234,29 +222,76 @@ button:disabled {cursor:not-allowed; background:var(--muted)}
 .setup-guide li + li {margin-top:.6rem}
 pre {white-space:pre-wrap; overflow-wrap:anywhere; margin:0; font-size:.9rem}
 div.scroll {overflow-x:auto}
-table {border-collapse:collapse; width:100%; font-size:.9rem}
-td,th {text-align:left; border-bottom:1px solid var(--rule); padding:.55em; white-space:nowrap}
+table {border-collapse:collapse; width:100%; font-size:1rem}
+td,th {text-align:left; border-bottom:1px solid var(--rule); padding:.35em; white-space:nowrap}
 .badge, .member {font-weight:500; color:var(--muted); font-size:.93rem}
-.member {background:var(--raised); padding:.7rem; border-radius:5px}
+.member {background:var(--raised); padding:.55rem; border-radius:var(--radius); border-left:.16rem solid currentColor}
 .system, [role=status] {color:var(--focus)}
 .HEALTHY, .metrics .HEALTHY {color:var(--ok)}
 .HEALTHY .ico {color:inherit}
 .WARNING, .SMART_UNAVAILABLE, .DISCONNECTED {color:var(--warn)}
 .stack [role=alert], .FAILED, .CRITICAL {color:var(--error)}
-[role=alert]::before {content:""; display:inline-block; width:1.1em; height:1.1em; vertical-align:-.15em; margin-right:.45em; background:currentColor; mask:url("/warning.svg") center / contain no-repeat}
+[role=alert]::before {content:""; display:inline-block; width:1.1em; height:1.1em; vertical-align:-.15em; margin-right:.45em; background:currentColor; mask:url("warning.svg") center / contain no-repeat}
 .parts, progress {display:block; width:100%; height:.55rem; border:0; border-radius:2px; overflow:hidden; background:var(--raised); accent-color:var(--gold)}
 progress {margin:.5rem 0}
 progress::-webkit-progress-bar {background:var(--raised)}
-progress::-webkit-progress-value {background:var(--gold)}
-progress::-moz-progress-bar {background:var(--gold)}
+progress::-webkit-progress-value {background:var(--focus)}
+progress::-moz-progress-bar {background:var(--focus)}
 .legend i {display:inline-block; width:.8em; height:.8em; margin-right:.35em; border-radius:2px}
-.used {background:var(--gold); fill:var(--gold)}
-.free {background:#59647c; fill:#59647c}
-.other {background:var(--focus); fill:var(--focus)}
-.unmeasured {background:repeating-linear-gradient(45deg,var(--raised) 0 5px,#59647c 5px 7px)}
-@media (max-width: 890px), (max-aspect-ratio: 7/5) {
-  :root {--nav-left:1vw; --nav-width:20vw; --stack-left:23vw; --stack-right:2vw; --inset:1rem}
+.used {background:var(--focus); fill:var(--focus)}
+.free {background:var(--track); fill:var(--track)}
+.other {background:var(--muted); fill:var(--muted)}
+.unmeasured {background:repeating-linear-gradient(45deg,var(--raised) 0 5px,var(--track) 5px 7px)}
+
+/* Separate related measurements without nesting another layer of cards. */
+.metrics, .hardware {border-top:1px solid var(--rule); padding-top:.6rem}
+.metrics > section + section, .hardware dl + dl, .usage > section + section {
+  border-left:1px solid var(--rule); padding-left:1rem;
+}
+.metrics small {letter-spacing:.06em}
+.usage strong {color:var(--gold)}
+#usage-ram strong {color:var(--focus)}
+.usage-detail {margin-top:.1rem}
+.refresh {
+  padding:.32rem .62rem;
+  border:1px solid var(--frame);
+  background:var(--active);
+  border-radius:var(--radius);
+}
+time {font-size:.9rem}
+dialog {color:var(--ink); background:var(--panel); border:1px solid var(--frame); border-radius:var(--radius)}
+dialog::backdrop {background:var(--shadow)}
+.stack :is(form, label, details, .scroll, dl, .panel-head > *) {min-width:0; max-width:100%}
+button {white-space:normal; overflow-wrap:anywhere}
+.stack > section {container-type:inline-size}
+@container (max-width: 39rem) {
+  .hardware, .metrics, .grid, .pool-members {grid-template-columns:minmax(0,1fr)}
+  .metrics > section + section, .hardware dl + dl {
+    border-left:0; padding-left:0; border-top:1px solid var(--rule); padding-top:.5rem;
+  }
+}
+
+/* At higher zoom keep the labels available via hover and accessible
+   names. A compact rail stays reachable without covering the page. */
+@media (max-width: 64em) {
+  :root {--nav-width:3.35rem; --edge:.6rem; --gutter:.5rem; --inset:.7rem}
+  .nav-link {justify-content:center; padding:.35rem}
+  .navigation span, .navigation small {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+  }
+  .navigation form {margin:.3rem 0 0; justify-items:center}
+  .navigation button {justify-self:center; padding:.35rem}
+}
+@media (max-width: 49em) {
   .stack > .grid, .grid, .metrics, .pool-members {grid-template-columns:minmax(0,1fr)}
+  .usage > section + section {border-left:0; padding-left:0; border-top:1px solid var(--rule); padding-top:.5rem}
+}
+@media (max-aspect-ratio: 4/5) {
+  :root {--image-height:125vw}
+}
+@media (max-width:32em) {
+  dl > div {grid-template-columns:minmax(0,1fr); gap:.1rem}
+  dd {text-align:left}
 }
 @media (forced-colors:active) {
   .nav-link[aria-current] {outline:1px solid Highlight}

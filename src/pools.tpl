@@ -19,8 +19,8 @@
          both expose the same bytes via separate mountpoints. -->
     % if usage:
       <div class="line pool-values">
-        <strong>{{size(pool['usage']['fssize'])}} Gesamtkapazität</strong>
-        <span>{{round(usage['widths']['used'])}} % belegt</span>
+        <strong><span data-quantity>{{size(pool['usage']['fssize'])}}</span> Gesamtkapazität</strong>
+        <span><span data-quantity>{{round(usage['widths']['used'])}} % belegt</span></span>
       </div>
       <svg class="parts" role="img" aria-label="Speicherbelegung {{pool['name']}}">
         % offset = 0
@@ -30,15 +30,15 @@
         % end
       </svg>
       <div class="legend">
-        <span><i class="used"></i>{{size(usage['used'])}} belegt</span>
-        <span><i class="free"></i>{{size(usage['free'])}} frei</span>
+        <span><i class="used"></i><span data-quantity>{{size(usage['used'])}}</span> belegt</span>
+        <span><i class="free"></i><span data-quantity>{{size(usage['free'])}}</span> frei</span>
         % if usage['other']:
-          <span><i class="other"></i>{{size(usage['other'])}} reserviert / sonstige</span>
+          <span><i class="other"></i><span data-quantity>{{size(usage['other'])}}</span> reserviert / sonstige</span>
         % end
       </div>
     % else:
       <div class="parts unmeasured" role="img" aria-label="Keine Belegungsdaten"></div>
-      <p>Ca. {{size(pool['net'])}} nutzbar · Belegung nicht verfügbar</p>
+      <p>Ca. <span data-quantity>{{size(pool['net'])}}</span> nutzbar · Belegung nicht verfügbar</p>
     % end
 
     <!-- These indicators are read-only and never enter a submitted form. -->
@@ -56,7 +56,7 @@
           <div class="line">
             <strong>{{member['name']}}</strong>
             % if health.get('temperature') is not None:
-              <b>{{health['temperature']}} °C</b>
+              <b><span data-quantity>{{health['temperature']}} °C</span></b>
             % end
           </div>
           <span>{{health['state'].replace('_', ' ')}}</span>
@@ -68,11 +68,11 @@
       <dl>
         <div><dt>Dateisystem</dt><dd>{{pool['filesystem']}}</dd></div>
         <div><dt>UUID</dt><dd>{{pool['uuid']}}</dd></div>
-        <div><dt>Bruttokapazität</dt><dd>{{size(pool['gross'])}}</dd></div>
+        <div><dt>Bruttokapazität</dt><dd><span data-quantity>{{size(pool['gross'])}}</span></dd></div>
       </dl>
       <h3>Laufwerke</h3>
       % for member in pool['members']:
-        <p><b>{{member['name']}} · {{disk_caption(member)}}</b> · {{size(member['size'])}}<br>
+        <p><b>{{member['name']}} · {{disk_caption(member)}}</b> · <span data-quantity>{{size(member['size'])}}</span><br>
           Seriennummer · {{member.get('serial') or 'Unbekannt'}}
           % if member['identity'] != member.get('serial'):
             <br>Kennung · {{member['identity']}}
@@ -81,11 +81,11 @@
         % h = member['health']
         % for title,key in [('Medienfehler', 'media_errors'), ('Verschleiß (%)', 'wear'), ('NVMe-Warnbits', 'critical_warning'), ('SMART-Exitcode', 'smart_exit')]:
           % if h.get(key) is not None:
-            <div>{{title}} · {{h[key]}}</div>
+            <div>{{title}} · <span data-quantity>{{h[key]}}</span></div>
           % end
         % end
         % for key,value in h.get('sectors', {}).items():
-          <div>{{key}} · {{value}}</div>
+          <div>{{key}} · <span data-quantity>{{value}}</span></div>
         % end
       % end
       <h3>Mountpoints</h3>

@@ -75,27 +75,27 @@ class Access(unittest.TestCase):
         data = dict(active=False, installed=True, packages=[item], ram=0, error="Kein Pool",
                     version="", compose="", running=False)
         page = SimpleTemplate(name="docker.tpl", lookup=[str(ROOT / "src")])
-        html = page.render(data=data, csrf="token", message="", confidential="", size=str)
+        html = page.render(assets="/assets/test", data=data, csrf="token", message="", confidential="", size=str)
         self.assertIn("Kein Pool", html)
         self.assertNotIn("Installation bestätigen", html)
         data["root"] = "/sim"
         data["used"] = 0
-        html = page.render(data=data, csrf="token", message="", confidential="", size=str)
+        html = page.render(assets="/assets/test", data=data, csrf="token", message="", confidential="", size=str)
         self.assertLess(html.index("Benutzernamen <strong>setup"), html.index("Installation bestätigen"))
         item["record"].update(state="Erstinstallation ausstehend", installed=True, retained=True,
                               url="https://cloud.example.org")
-        html = page.render(data=data, csrf="token", message="", confidential="", size=str)
+        html = page.render(assets="/assets/test", data=data, csrf="token", message="", confidential="", size=str)
         self.assertLess(html.index("Benutzernamen <strong>setup"), html.index("Nextcloud-Einrichtung starten"))
         self.assertIn("<details open><summary>Technische Zugangsdaten", html)
         self.assertNotIn('id="private"', html)
         item["record"]["state"] = "Betriebsbereit"
-        html = page.render(data=data, csrf="token", message="", confidential="", size=str)
+        html = page.render(assets="/assets/test", data=data, csrf="token", message="", confidential="", size=str)
         self.assertNotIn("setup-guide", html)
         self.assertIn("Anwendung öffnen", html)
         item["record"].update(error="AS-2093", step="Nextcloud starten", retained=True)
         item["containers"] = [dict(Service="cloud", State="exited", Health="", Image="test",
                                    exit_code=137, oom=True, finished="2026-12-13T04:05:06Z")]
-        html = page.render(data=data, csrf="token", message="", confidential="", size=str)
+        html = page.render(assets="/assets/test", data=data, csrf="token", message="", confidential="", size=str)
         self.assertIn("Letzter Schritt · Nextcloud starten", html)
         self.assertIn("Container-Exit-Code 137", html)
         self.assertIn("Arbeitsspeichermangel", html)

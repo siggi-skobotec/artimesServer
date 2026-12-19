@@ -4,6 +4,65 @@
 
 "use strict";
 
+// All instants need a zone. DDNS also supplies a UTC calendar date;
+// localizing that date must never shift expiry across midnight.
+const languages = navigator.languages;
+const calendar = {day: "2-digit", month: "2-digit", year: "numeric"};
+const localDay = new Intl.DateTimeFormat(languages, calendar);
+const localClock = new Intl.DateTimeFormat(languages, {hour: "2-digit", minute: "2-digit"});
+const expiryDay = new Intl.DateTimeFormat(languages, {...calendar, timeZone: "UTC"});
+const precise = new Intl.DateTimeFormat(languages, {
+    ...calendar, hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short"
+});
+
+function formatLocalDateTime(element) {
+    let source = element.textContent.trim();
+    if (["Noch keine", "noch ausstehend"].includes(source)) return;
+    element.textContent = "—";
+    const legacy = source.match(/^(\d\d)\.(\d\d)\.(\d{4})(?: (\d\d:\d\d) UTC)?$/);
+    const dayOnly = legacy && !legacy[4];
+    if (legacy) {
+        source = legacy[3] + "-" + legacy[2] + "-" + legacy[1] + "T" + (legacy[4] || "00:00") + "Z";
+    }
+    if (element.hasAttribute("data-epoch")) {
+        if (!/^\d{1,11}$/.test(source)) return;
+        source = new Date(Number(source) * 1000).toISOString();
+    }
+    // Reject invalid dates even if Date would roll into the next month.
+    if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/.test(source)) return;
+    const date = new Date(source);
+    if (!Number.isFinite(date.getTime())) return;
+    const day = source.slice(0, 10);
+    if (new Date(day).toISOString().slice(0, 10) !== day) return;
+    element.dateTime = dayOnly ? day : date.toISOString();
+    element.textContent = dayOnly ? expiryDay.format(date) : localDay.format(date) + " " + localClock.format(date);
+    element.title = dayOnly ? day + " UTC" : precise.format(date);
+}
+
+// Only marked quantities are formatted. Machine-readable form values,
+// serial numbers, version strings and confidential reports stay untouched.
+const measurement = new Intl.NumberFormat(languages, {maximumFractionDigits: 2});
+// Preserve Docker's finer precision and the single decimal place of
+// the existing size helper without changing either transport format.
+const capacity = new Intl.NumberFormat(languages, {minimumFractionDigits: 1, maximumFractionDigits: 4});
+const percentage = new Intl.NumberFormat(languages, {style: "percent", maximumFractionDigits: 2});
+
+function formatQuantity(text) {
+    return text.replace(/(-?\d+(?:[.,]\d+)?)\s*(%|[KMGTPE]?i?B|°C)|^(-?\d+(?:[.,]\d+)?)$/g,
+        (match, raw, unit, scalar) => {
+            const value = Number((raw || scalar).replace(",", "."));
+            if (unit === "%") return percentage.format(value / 100);
+            if (!unit) return measurement.format(value);
+            const formatter = unit === "°C" || !/[.,]/.test(raw) ? measurement : capacity;
+            return formatter.format(value) + " " + unit;
+        });
+}
+
+document.querySelectorAll("time").forEach(formatLocalDateTime);
+document.querySelectorAll("[data-quantity]").forEach(node => {
+    node.textContent = formatQuantity(node.textContent.trim());
+});
+
 // The fixed menu is a sibling of the only page scroller. Route page keys
 // there even before the user clicks within it. Keep native form controls.
 const scroller = document.getElementById("scroll");

@@ -18,19 +18,19 @@
       <p role="alert">{{data['error']}}</p>
     % end
     <section>
-      <div class="line"><h2><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#cube"></use></svg>Docker Engine</h2>
+      <div class="line"><h2><svg class="ico" aria-hidden="true"><use href="{{assets}}/artimes-icons.svg#cube"></use></svg>Docker Engine</h2>
         <b class="badge {{'HEALTHY' if data['active'] else 'UNKNOWN'}}">{{'Aktiv' if data['active'] else 'Inaktiv' if data['installed'] else 'Nicht installiert'}}</b>
       </div>
       <dl>
         <div><dt>Speicherpool</dt><dd>{{data.get('pool','Keiner')}}</dd></div>
-        <div><dt>Frei</dt><dd>{{size(data.get('free'))}}</dd></div>
+        <div><dt>Frei</dt><dd><span data-quantity>{{size(data.get('free'))}}</span></dd></div>
         <div><dt>Laufende Container</dt><dd>{{data.get('count',0)}}</dd></div>
         <div><dt>Installierte Pakete</dt><dd>{{sum(bool(p['record'].get('installed')) for p in data['packages']) + bool(data.get('backup', {}).get('record', {}).get('installed'))}}</dd></div>
       </dl>
       <details><summary>Technische Details</summary>
-        <p>{{data['version']}} · {{data['compose']}} · {{size(data['ram'])}} RAM · {{size(data.get('available'))}} verfügbar</p>
+        <p>{{data['version']}} · {{data['compose']}} · <span data-quantity>{{size(data['ram'])}}</span> RAM · <span data-quantity>{{size(data.get('available'))}}</span> verfügbar</p>
         % if data.get('root'):
-          <p>Pool belegt · {{size(data['used'])}}</p>
+          <p>Pool belegt · <span data-quantity>{{size(data['used'])}}</span></p>
           <pre class="scroll">{{data.get('storage','')}}</pre>
           % for folder in ('engine','containerd','applications'):
             <p>{{data['root']}}/{{folder}}</p>
@@ -45,14 +45,14 @@
       % if job.get('installed'):
         <section class="compact" aria-label="Letzte Sicherung">
           <div class="line">
-            <svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#shield"></use></svg>
+            <svg class="ico" aria-hidden="true"><use href="{{assets}}/artimes-icons.svg#shield"></use></svg>
             <strong>Letzte Sicherung</strong>
-            <span>{{job.get('success', 'Noch keine')}}</span>
+            <span><time>{{job.get('success', 'Noch keine')}}</time></span>
           </div>
         </section>
       % end
       <section>
-        <div class="line"><h2><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#shield"></use></svg>DATA-Sicherung · Restic</h2>
+        <div class="line"><h2><svg class="ico" aria-hidden="true"><use href="{{assets}}/artimes-icons.svg#shield"></use></svg>DATA-Sicherung · Restic</h2>
           <b class="badge">{{job.get('state', 'Nicht eingerichtet')}}</b>
         </div>
         <p>Alle Dateien aus DATA werden verschlüsselt und versioniert. Die Sicherung behält 7 tägliche, 4 wöchentliche und 12 monatliche Stände. Ältere Stände werden automatisch aufgeräumt.</p>
@@ -61,9 +61,9 @@
           <div><dt>DATA-Quellen</dt><dd>{{', '.join(backup['sources']) or 'Keine'}}</dd></div>
           % if job.get('installed'):
             <div><dt>BACKUP-Ziel</dt><dd>{{job['name']}}</dd></div>
-            <div><dt>Gesicherte Dateien</dt><dd>{{job.get('files', '–')}} · {{size(job.get('bytes'))}}</dd></div>
+            <div><dt>Gesicherte Dateien</dt><dd><span data-quantity>{{job.get('files', '–')}}</span> · <span data-quantity>{{size(job.get('bytes'))}}</span></dd></div>
             % for db in job.get('databases', []):
-              <div><dt>Letzter gesicherter SQL-Dump · {{db['name']}}</dt><dd>{{size(db['size'])}} · {{db['time']}}</dd></div>
+              <div><dt>Letzter gesicherter SQL-Dump · {{db['name']}}</dt><dd><span data-quantity>{{size(db['size'])}}</span> · <time>{{db['time']}}</time></dd></div>
             % end
           % end
         </dl>
@@ -76,9 +76,9 @@
         % if job.get('installed'):
           <details>
             <summary>Sicherungsstände ({{len(job.get('versions', []))}})</summary>
-            <p>{{job['path']}} · Letzte vollständige Prüfung {{job.get('checked','noch ausstehend')}}</p>
+            <p>{{job['path']}} · Letzte vollständige Prüfung <time>{{job.get('checked','noch ausstehend')}}</time></p>
             % for version in reversed(job.get('versions', [])):
-              <p>{{version['time']}} · <code>{{version['id']}}</code> · {{'DATA + SQL-Dump' if version.get('sql') else 'Nur DATA'}}</p>
+              <p><time>{{version['time']}}</time> · <code>{{version['id']}}</code> · {{'DATA + SQL-Dump' if version.get('sql') else 'Nur DATA'}}</p>
             % end
           </details>
         % end
@@ -131,7 +131,7 @@
     % for item in data['packages']:
       % spec,record,cfg = item['spec'],item['record'],item['config']
       <section>
-        <div class="line"><h2><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#cube"></use></svg>{{spec['name']}}</h2>
+        <div class="line"><h2><svg class="ico" aria-hidden="true"><use href="{{assets}}/artimes-icons.svg#cube"></use></svg>{{spec['name']}}</h2>
           <b class="badge">{{record.get('state','Nicht installiert')}}</b>
         </div>
         <p>{{spec['description']}}</p>
@@ -210,7 +210,7 @@
                 <button name="action" value="report">Vertraulichen Report herunterladen</button>
               </details>
             % end
-            <details><summary><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#time"></use></svg>{{'Automatische Updates' if record.get('installed') else 'Zeitplan nach Installation'}} · {{'um '+str(cfg['hour'])+' Uhr' if cfg['automatic'] else 'Updates aus'}}</summary>
+            <details><summary><svg class="ico" aria-hidden="true"><use href="{{assets}}/artimes-icons.svg#time"></use></svg>{{'Automatische Updates' if record.get('installed') else 'Zeitplan nach Installation'}} · {{'um '+str(cfg['hour'])+' Uhr' if cfg['automatic'] else 'Updates aus'}}</summary>
               <label><input type="checkbox" name="automatic" value="yes" {{'checked' if cfg['automatic'] else ''}}> Automatisch aktualisieren</label>
               <label><input type="checkbox" name="scheduled" value="yes" {{'checked' if cfg['scheduled'] else ''}}> Datenbank automatisch sichern</label>
               <div class="grid">
@@ -233,19 +233,19 @@
           </form>
         % end
         % if record.get('retained') or record.get('events'):
-        <details><summary><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#disk"></use></svg>Datenbanksicherungen · {{'aktiv' if cfg['scheduled'] and record.get('desired') and record.get('configured') else 'inaktiv'}} · alle {{cfg['interval']}} Stunden</summary>
-          <p>Letzter Versuch · {{record.get('attempt','—')}}<br>Letzter Erfolg · {{record.get('success','—')}}<br>Nächster Termin · {{item.get('next','—')}}</p>
-          <p>{{len(item.get('dumps',[]))}} Sicherungen · {{size(item.get('bytes',0))}} · 6 aktuelle, 7 tägliche, 4 wöchentliche und 6 monatliche Stände</p>
+        <details><summary><svg class="ico" aria-hidden="true"><use href="{{assets}}/artimes-icons.svg#disk"></use></svg>Datenbanksicherungen · {{'aktiv' if cfg['scheduled'] and record.get('desired') and record.get('configured') else 'inaktiv'}} · alle {{cfg['interval']}} Stunden</summary>
+          <p>Letzter Versuch · <time>{{record.get('attempt','—')}}</time><br>Letzter Erfolg · <time>{{record.get('success','—')}}</time><br>Nächster Termin (Serverzeit) · {{item.get('next','—')}}</p>
+          <p><span data-quantity>{{len(item.get('dumps',[]))}}</span> Sicherungen · <span data-quantity>{{size(item.get('bytes',0))}}</span> · 6 aktuelle, 7 tägliche, 4 wöchentliche und 6 monatliche Stände</p>
           % for dump in item.get('dumps',[]):
-            <p>{{dump['time']}} · {{size(dump['size'])}} · {{dump['status']}}</p>
+            <p><time>{{dump['time']}}</time> · <span data-quantity>{{size(dump['size'])}}</span> · {{dump['status']}}</p>
           % end
         </details>
-        <details><summary><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#cube"></use></svg>Container und Ressourcen</summary>
-          <p>Wiederherstellungspunkte · {{size(item.get('snapshot_bytes'))}} vor Berücksichtigung geteilter Blöcke</p>
+        <details><summary><svg class="ico" aria-hidden="true"><use href="{{assets}}/artimes-icons.svg#cube"></use></svg>Container und Ressourcen</summary>
+          <p>Wiederherstellungspunkte · <span data-quantity>{{size(item.get('snapshot_bytes'))}}</span> vor Berücksichtigung geteilter Blöcke</p>
           % for c in item.get('containers',[]):
-            <p><b>{{c['Service']}}</b> · {{c['State']}} · {{c['Health'] or 'Kein Healthcheck'}} · {{c.get('restarts',0)}} Neustarts<br>{{c['Image']}} · {{c.get('resources','')}}</p>
+            <p><b>{{c['Service']}}</b> · {{c['State']}} · {{c['Health'] or 'Kein Healthcheck'}} · <span data-quantity>{{c.get('restarts',0)}}</span> Neustarts<br>{{c['Image']}} · <span data-quantity>{{c.get('resources','')}}</span></p>
             % if 'exit_code' in c:
-              <p>Beendet am {{c['finished']}} · Container-Exit-Code {{c['exit_code']}}
+              <p>Beendet am <time>{{c['finished']}}</time> · Container-Exit-Code {{c['exit_code']}}
                 % if c['oom']:
                   <strong> · Wegen Arbeitsspeichermangel beendet</strong>
                 % end
@@ -266,9 +266,9 @@
             <p>Separat zu sichernde Volumes · {{', '.join(item['external_volumes'])}}</p>
           % end
         </details>
-        <details><summary><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#log"></use></svg>Protokoll</summary>
+        <details><summary><svg class="ico" aria-hidden="true"><use href="{{assets}}/artimes-icons.svg#log"></use></svg>Protokoll</summary>
           % for date,step in reversed(record.get('events',[])):
-            <p>{{date}} · {{step}}</p>
+            <p><time>{{date}}</time> · {{step}}</p>
           % end
           % for line in item.get('logs',[]):
             <p>{{line}}</p>

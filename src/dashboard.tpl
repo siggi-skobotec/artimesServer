@@ -17,7 +17,7 @@
         </section>
       % elif not role:
         <section class="login">
-          <small>ARTIMESSERVER · 0.1</small>
+          <small>SERVERVERWALTUNG</small>
           <h1>Anmelden</h1>
           <p>Öffnen Sie die Systemübersicht mit Ihrem lokalen Konto.</p>
           <form action="/login" method="post">
@@ -43,12 +43,12 @@
           <div class="panel-head">
             <div>
               <h1>{{report['host'] if admin else 'Mein Server'}}</h1>
-              <p class="title-note">Systemübersicht · Lesezugriff · <svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#clock"></use></svg>Stand {{report['timestamp']}} · UTC</p>
+              <p class="title-note">Systemübersicht · Lesezugriff · <svg class="ico" aria-hidden="true"><use href="{{assets}}/artimes-icons.svg#clock"></use></svg>Stand <time>{{report['timestamp']}}</time></p>
             </div>
-            <a href="/">Aktualisieren</a>
+            <a class="refresh" href="/">Aktualisieren</a>
           </div>
         % if urgent:
-          <p role="alert">{{urgent}} Laufwerk(e) mit Warnung oder Fehler. Datensicherung und Zustand prüfen.</p>
+          <p role="alert">{{urgent}} {{'Laufwerk' if urgent == 1 else 'Laufwerke'}} mit Warnung oder Fehler. Datensicherung und Zustand prüfen.</p>
         % end
         % if report['hidden_alarms']:
           <p role="alert">Warnung bei ausgeblendeten Laufwerken ({{report['hidden_alarms']}}). Bitte in der Admin-Ansicht prüfen.</p>
@@ -58,17 +58,17 @@
         <div class="metrics">
           <section>
             <small>VERWALTUNG</small>
-            <h2 class="HEALTHY"><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#check"></use></svg>Erreichbar</h2>Version {{report['version']}} · {{report['revision'][:12]}}</section>
+            <h2 class="HEALTHY"><svg class="ico" aria-hidden="true"><use href="{{assets}}/artimes-icons.svg#check"></use></svg>Erreichbar</h2>Version {{report['version']}} · {{report['revision'][:12]}}</section>
           <section>
             <small>SYSTEMDATEISYSTEM</small>
-            <h2>{{size(root['free'])}} frei</h2>
+            <h2><span data-quantity>{{size(root['free'])}}</span> frei</h2>
             <progress aria-label="Systembelegung" max="{{root['size'] or 1}}" value="{{root['used']}}">
             </progress>
-            {{size(root['used'])}} belegt von {{size(root['size'])}}</section>
+            <span data-quantity>{{size(root['used'])}}</span> belegt von <span data-quantity>{{size(root['size'])}}</span></section>
           <section>
             <small>LAUFWERKE</small>
             <h2>{{len(states)}} sichtbar</h2>
-            {{urgent}} Warnungen
+            {{urgent}} {{'Warnung' if urgent == 1 else 'Warnungen'}}
             % if unavailable:
               · {{unavailable}} ohne SMART
             % end
@@ -85,7 +85,7 @@
               </div>
               <div class="usage-detail">Messung startet …</div>
               <svg viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg>
-              <div class="line usage-axis"><span>Vor 60 s</span><span>Jetzt</span></div>
+              <div class="line usage-axis"><span>Vor 60 s</span><span>0–100 %</span><span>Jetzt</span></div>
             </section>
           % end
         </section>
@@ -95,18 +95,22 @@
           <!-- Only the administrator receives the full inventory tree. -->
           <section>
             <h2>Hardware &amp; Betriebssystem</h2>
-            <dl>
-              % for key,title in [('manufacturer','Hersteller'),('product','Produkt'),('board','Board'),('cpu','Prozessor'),('arch','Architektur'),('os','System'),('kernel','Kernel')]:
-                <div>
-                  <dt>{{title}}</dt>
-                  <dd>{{label(report[key])}}</dd>
-                </div>
+            <div class="grid hardware">
+              % for group in [[('manufacturer','Hersteller'),('product','Produkt'),('board','Mainboard'),('cpu','Prozessor')], [('arch','Architektur'),('ram','Arbeitsspeicher'),('os','Betriebssystem'),('kernel','Kernel')]]:
+                <dl>
+                  % for key,title in group:
+                    <div>
+                      <dt>{{title}}</dt>
+                      % if key == 'ram':
+                        <dd data-quantity>{{size(report[key])}}</dd>
+                      % else:
+                        <dd>{{label(report[key])}}</dd>
+                      % end
+                    </div>
+                  % end
+                </dl>
               % end
-              <div>
-                <dt>Arbeitsspeicher</dt>
-                <dd>{{size(report['ram'])}}</dd>
-              </div>
-            </dl>
+            </div>
           </section>
           % if report['cards']:
             <section><h2>Speicherpools</h2>
@@ -127,7 +131,7 @@
                 <progress aria-label="Verbundbelegung" max="{{v['size']}}" value="{{v['used']}}">
                 </progress>
               % end
-              {{size(v['size'])}} gesamt · {{size(v['used'])}} belegt · {{size(v['free'])}} frei
+              <span data-quantity>{{size(v['size'])}}</span> gesamt · <span data-quantity>{{size(v['used'])}}</span> belegt · <span data-quantity>{{size(v['free'])}}</span> frei
               <details>
                 <summary>Technische Details</summary>
                 <p>UUID · {{label(v['uuid'])}}</p>
@@ -157,7 +161,7 @@
                 <form method="post" action="/disks/visibility" class="line">
                   <input type="hidden" name="csrf" value="{{csrf}}">
                   <input type="hidden" name="disk" value="{{d['display_key']}}">
-                  <strong>{{d['path']}} · {{disk_caption(d)}} · {{size(d['size'])}}</strong>
+                  <strong>{{d['path']}} · {{disk_caption(d)}} · <span data-quantity>{{size(d['size'])}}</span></strong>
                   <button name="action" value="show">Einblenden</button>
                 </form>
               % end
@@ -183,7 +187,7 @@
                 % end
               </div>
               <p>
-                {{size(d['size'])}}
+                <span data-quantity>{{size(d['size'])}}</span>
                 % vendor = (d.get('vendor') or '').strip()
                 % if vendor and vendor.upper() not in ('SCSI', 'ATA'):
                   · {{vendor}}
@@ -196,10 +200,10 @@
                 % usage = filesystem_usage(part)
                 <div class="partition">
                   <div class="partition-label">
-                    <strong>{{part['name']}} · {{size(part.get('size'))}}</strong>
+                    <strong>{{part['name']}} · <span data-quantity>{{size(part.get('size'))}}</span></strong>
                     <span>{{part.get('fstype') or 'ohne Typ'}} {{', '.join(mounts(part))}}</span>
                     % if usage:
-                      <span class="usage">{{round(usage['widths']['used'])}} % belegt</span>
+                      <span class="usage"><span data-quantity>{{round(usage['widths']['used'])}} % belegt</span></span>
                     % end
                   </div>
                   % if usage:
@@ -211,9 +215,9 @@
                       % end
                     </svg>
                     <div class="partition-values">
-                      {{size(usage['used'])}} belegt · {{size(usage['free'])}} frei
+                      <span data-quantity>{{size(usage['used'])}}</span> belegt · <span data-quantity>{{size(usage['free'])}}</span> frei
                       % if usage['other']:
-                        · {{size(usage['other'])}} reserviert / sonstige
+                        · <span data-quantity>{{size(usage['other'])}}</span> reserviert / sonstige
                       % end
                     </div>
                   % else:
@@ -242,13 +246,13 @@
                   % for title,val in [('Gerätekennung',d['identity']),('Seriennummer',d.get('serial')),('Temperatur (°C)',h['temperature']),('Medienfehler',h['media_errors']),('Verschleiß (%)',h['wear']),('NVMe-Warnbits',h['critical_warning']),('eMMC-Lebensdauer',h['lifetime']),('eMMC Pre-EOL',h['pre_eol']),('SMART-Exitcode',h['smart_exit'])]:
                     <div>
                       <dt>{{title}}</dt>
-                      <dd>{{label(val)}}</dd>
+                      <dd {{'data-quantity' if isinstance(val, (int, float)) else ''}}>{{label(val)}}</dd>
                     </div>
                   % end
                   % for key,val in h['sectors'].items():
                     <div>
                       <dt>{{key}}</dt>
-                      <dd>{{label(val)}}</dd>
+                      <dd {{'data-quantity' if isinstance(val, (int, float)) else ''}}>{{label(val)}}</dd>
                     </div>
                   % end
                 </dl>
@@ -272,10 +276,10 @@
                         <tr>
                           <td>{{n['name']}}</td>
                           <td>{{n['type']}} · {{n.get('fstype') or '—'}}</td>
-                          <td>{{size(n['size'])}}</td>
+                          <td><span data-quantity>{{size(n['size'])}}</span></td>
                           <td>{{', '.join(mounts(n)) or '—'}}</td>
-                          <td>{{'s. Verbund' if pooled else size(n.get('fsused'))}}</td>
-                          <td>{{'s. Verbund' if pooled else size(n.get('fsavail'))}}</td>
+                          <td><span data-quantity>{{'s. Verbund' if pooled else size(n.get('fsused'))}}</span></td>
+                          <td><span data-quantity>{{'s. Verbund' if pooled else size(n.get('fsavail'))}}</span></td>
                         </tr>
                         % if not pooled and n.get('fssize') and n.get('fsused') is not None:
                           <tr>
@@ -299,7 +303,7 @@
              warnings belong above the overview cards. -->
         % if unknown or issues:
           <details class="measurements">
-            <summary><svg class="ico" aria-hidden="true"><use href="/artimes-icons.svg#info"></use></svg>Unvollständige Messwerte</summary>
+            <summary><svg class="ico" aria-hidden="true"><use href="{{assets}}/artimes-icons.svg#info"></use></svg>Unvollständige Messwerte</summary>
             % if unknown:
               <p>Laufwerke mit unbekanntem Zustand: {{unknown}}</p>
             % end

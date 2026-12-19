@@ -4,6 +4,7 @@
 """Management application behind the local Caddy HTTPS listener."""
 
 from collections import Counter, deque
+from hashlib import sha256
 import hmac
 import os
 from pathlib import Path
@@ -239,7 +240,10 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
     @app.hook("after_request")
     def headers():
         """Keep management data out of caches and restrict embedded content."""
-        response.set_header("Cache-Control", "no-store")
+        policy = "no-store"
+        if request.environ.get("artimes.immutable") and response.status_code == 200:
+            policy = "public, max-age=31536000, immutable"
+        response.set_header("Cache-Control", policy)
         response.set_header("X-Content-Type-Options", "nosniff")
         # Browsers send Origin: null for form POSTs under no-referrer.
         # Keep the origin for our own login/logout forms so guard() can
@@ -295,7 +299,7 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
 
     def render(entry, data=None, message=""):
         """Expose only the chosen report and display helpers to the shared template."""
-        return page.render(role=entry["role"], csrf=entry["csrf"], report=data, problem=None,
+        return page.render(assets=assets, role=entry["role"], csrf=entry["csrf"], report=data, problem=None,
                            message=message, size=size, label=label, walk=walk, mounts=mounts,
                            filesystem_usage=filesystem_usage, disk_caption=disk_caption, flags=FLAGS)
 
@@ -325,7 +329,7 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
             message = str(error)
         except (OSError, ValueError, KeyError):
             message = "[AS-2312] DDNS-Einstellungen nicht verfügbar. Verwaltungsdienst prüfen."
-        return network_page.render(data=data, csrf=entry["csrf"], message=message)
+        return network_page.render(assets=assets, data=data, csrf=entry["csrf"], message=message)
 
     # Sample on demand, independently of the slower SMART inventory. Share
     # a short cache across tabs to avoid nearly simultaneous CPU readings.
@@ -361,16 +365,6 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
                              detail=f"{size(used)} von {size(total)}")
             return usage
 
-    @app.get("/usage.js")
-    def usage_script():
-        response.content_type = "application/javascript"
-        return (HERE / "usage.js").read_text(encoding="utf-8")
-
-    @app.get("/private.js")
-    def private_script():
-        response.content_type = "application/javascript"
-        return (HERE / "private.js").read_text(encoding="utf-8")
-
     @app.route("/docker", method=["GET", "POST"])
     def docker_view():
         """Only authenticated administrators can reach the package protocol."""
@@ -403,7 +397,7 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
             message = str(error)
         except (OSError, ValueError):
             message = "[AS-2038] Paketdienst nicht erreichbar. Status erneut prüfen."
-        return docker_page.render(data=data, csrf=entry["csrf"], message=message,
+        return docker_page.render(assets=assets, data=data, csrf=entry["csrf"], message=message,
                                   confidential=confidential, size=size)
 
     @app.route("/storage", method=["GET", "POST"])
@@ -481,29 +475,36 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
                 # Missing SMART data must not disable maintenance controls.
                 disks = []
             cards = pool_cards(data, disks)
-        return storage_page.render(csrf=entry["csrf"], data=data, draft=draft, preview=preview, cards=cards,
+        return storage_page.render(assets=assets, csrf=entry["csrf"], data=data, draft=draft, preview=preview, cards=cards,
                                    message=message, size=size, flags=FLAGS, modes=PROFILES,
                                    disk_caption=disk_caption, filesystem_usage=filesystem_usage,
                                    editing=submitted or "draft" in entry)
 
-    # Register only these bundled resources. Bind each path at registration
-    # so a request can never name another file in the release directory.
-    def register_asset(name: str, mime: str) -> None:
+    # Fingerprint the entire bundle so relative CSS references always resolve
+    # to the matching images. Freeze the bytes served under this prefix.
+    types = {"artimes-bibliothek.png": "image/png", "style.css": "text/css; charset=UTF-8",
+             "layout.js": "text/javascript", "usage.js": "application/javascript",
+             "private.js": "application/javascript", "artimes-icons.svg": "image/svg+xml",
+             "warning.svg": "image/svg+xml", "chevron-right.svg": "image/svg+xml"}
+    bundle = {name: (HERE / name).read_bytes() for name in types}
+    digest = sha256()
+    for name, content in bundle.items():
+        digest.update(name.encode("ascii"))
+        digest.update(sha256(content).digest())
+    assets = "/assets/" + digest.hexdigest()
+
+    def register_asset(name: str) -> None:
+        # Keep old unversioned paths usable, but never mark them immutable.
         @app.get("/" + name)
+        @app.get(assets + "/" + name)
         def desktop_asset():
-            response.content_type = mime
-            return (HERE / name).read_bytes()
+            response.content_type = types[name]
+            if request.path == assets + "/" + name:
+                request.environ["artimes.immutable"] = True
+            return bundle[name]
 
-    register_asset("artimes-bibliothek.png", "image/png")
-    register_asset("layout.js", "text/javascript")
-    for icon_file in ("artimes-icons.svg", "warning.svg", "chevron-right.svg"):
-        register_asset(icon_file, "image/svg+xml")
-
-    @app.get("/style.css")
-    def stylesheet():
-        """Serve the bundled stylesheet without accepting arbitrary file paths."""
-        response.content_type = "text/css; charset=UTF-8"
-        return (HERE / "style.css").read_bytes()
+    for name in bundle:
+        register_asset(name)
 
     @app.get("/login")
     def login_page():
@@ -607,7 +608,7 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
 
         # Bottle applies its error response after running the response hook.
         headers()
-        return page.render(role=None, problem=(code, title), message=message)
+        return page.render(assets=assets, role=None, problem=(code, title), message=message)
 
     for code in problems:
         app.error(code)(error_page)
