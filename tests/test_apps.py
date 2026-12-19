@@ -248,6 +248,134 @@ class Snapshots(unittest.TestCase):
               patch("checkpoints.verify_tree", return_value="other"), self.assertRaises(StorageError)):
             checkpoints.verified(None, dict(uuid="sim"))
 
+class FrontNetwork(unittest.TestCase):
+    """Use a private Compose file and simulated Docker responses only."""
+
+    def setUp(self):
+        from nextcloud import Nextcloud, compose_config
+        from packages_host import catalogue, write
+        spec = catalogue()["nextcloud"]
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=ROOT / "tests")))
+        self.pkg = Nextcloud(spec, {}, root, dict(owner="ours"), lambda: None)
+        self.pkg.state.mkdir(parents=True)
+        self.path = self.pkg.state / "compose.json"
+        self.cfg = compose_config(spec, self.pkg.state, {n:n for n in spec["services"]}, "cloud.home.arpa")
+        for resource in [*self.cfg["networks"].values(), *self.cfg["services"].values()]:
+            resource["labels"] = {"artimes.owner":"ours"}
+        write(self.path, self.cfg)
+        self.ipam = dict(Subnet="172.30.221.0/24", Gateway="172.30.221.1", IPRange="172.30.221.128/25")
+        self.net = dict(Id="a"*64, Name=spec["network"], Driver="bridge",
+                        Labels={"artimes.owner":"ours", "com.docker.compose.project":self.pkg.project,
+                                "com.docker.compose.network":"front"},
+                        IPAM=dict(Driver="default", Config=[self.ipam]), Containers={})
+        self.run = self.enterContext(patch("nextcloud.run", side_effect=self.docker))
+        self.inventory = self.enterContext(patch("packages_host.run", return_value=""))
+        self.enterContext(patch.object(self.pkg, "check_project"))
+        self.compose = self.enterContext(patch.object(self.pkg, "compose"))
+        self.publish = self.enterContext(patch.object(self.pkg, "publish"))
+
+    def docker(self, *args, **kwargs):
+        if "ls" in args:
+            return self.net["Name"] if self.net else ""
+        if "inspect" in args:
+            return json.dumps(self.net)
+        if "config" in args:
+            candidate = json.loads(kwargs["stdin"])
+            self.assertEqual(candidate["networks"]["front"]["ipam"]["config"][0]["ip_range"],
+                             "172.30.221.128/25")
+            return ""
+        if "rm" in args:
+            self.assertEqual(args[-1], self.net["Id"])
+            self.net = None
+            return ""
+        self.fail("Unexpected Docker operation")
+
+    def legacy(self):
+        from packages_host import write
+        self.cfg["networks"]["front"]["ipam"]["config"] = [dict(subnet="172.30.221.0/24")]
+        del self.ipam["IPRange"]
+        write(self.path, self.cfg)
+
+    def test_migrate_and_repeat_without_disrupting_database(self):
+        original = self.path.read_bytes()
+        self.legacy()
+        self.pkg.prepare_network()
+        self.assertEqual(self.path.read_bytes(), original)
+        self.publish.assert_called_once_with("off")
+        self.assertEqual([c.args[0] for c in self.compose.call_args_list], ["stop", "rm"])
+        for call in self.compose.call_args_list:
+            self.assertFalse({"db", "redis", "-v", "--volumes"} & set(call.args))
+        self.pkg.prepare_network()
+        self.assertEqual(self.compose.call_count, 2)
+
+    def test_resume_after_old_network_removed_before_write(self):
+        original = self.path.read_bytes()
+        self.legacy()
+        self.net = None
+        self.pkg.prepare_network()
+        self.assertEqual(self.path.read_bytes(), original)
+        self.compose.assert_not_called()
+
+    def test_valid_plan_retains_running_network(self):
+        self.pkg.prepare_network()
+        self.publish.assert_not_called()
+        self.compose.assert_not_called()
+
+    def test_foreign_or_unexpected_network_blocks_before_stop(self):
+        for key in ("Gateway", "Subnet", "IPRange"):
+            with patch.dict(self.ipam, {key:"unexpected"}), self.assertRaisesRegex(StorageError, "AS-2103"):
+                self.pkg.prepare_network()
+        self.legacy()
+        self.net["Containers"]["unknown"] = {}
+        with self.assertRaisesRegex(StorageError, "AS-2103"):
+            self.pkg.prepare_network()
+        self.net["Labels"]["artimes.owner"] = "another"
+        with self.assertRaisesRegex(StorageError, "AS-2103"):
+            self.pkg.prepare_network()
+        self.publish.assert_not_called()
+        self.compose.assert_not_called()
+
+    def test_unmanaged_and_duplicate_containers_block_migration(self):
+        self.legacy()
+        valid = "id ours artimes-nextcloud cloud"
+        self.inventory.return_value = valid
+        self.assertEqual(self.pkg.check_inventory(), {"id"})
+        for row in ("id   ", "id other artimes-nextcloud cloud", "id ours artimes-nextcloud unknown",
+                    "id ours wrong cloud", valid + chr(10) + valid):
+            self.inventory.return_value = row
+            with self.assertRaisesRegex(StorageError, "AS-2105"):
+                self.pkg.prepare_network()
+        self.publish.assert_not_called()
+        self.compose.assert_not_called()
+
+    def test_invalid_candidate_leaves_old_network_available(self):
+        self.legacy()
+        before = self.path.read_bytes()
+        docker = self.docker
+        def fail_config(*args, **kwargs):
+            if "config" in args:
+                raise StorageError("validation failed")
+            return docker(*args, **kwargs)
+        self.run.side_effect = fail_config
+        with self.assertRaisesRegex(StorageError, "validation failed"):
+            self.pkg.prepare_network()
+        self.assertEqual(self.path.read_bytes(), before)
+        self.publish.assert_not_called()
+        self.compose.assert_not_called()
+
+    def test_endpoint_checks(self):
+        leases = dict(cloud=2, office=3, harp=128, cron=254)
+        rows = [dict(Service=n, ID=n) for n in leases]
+        for name, suffix in leases.items():
+            self.net["Containers"][name] = dict(IPv4Address=f"172.30.221.{suffix}/24")
+        with patch.object(self.pkg, "containers", return_value=rows):
+            self.pkg.verify_addresses(set(leases))
+            for name in leases:
+                with patch.dict(self.net["Containers"][name], IPv4Address="172.30.221.4/24"):
+                    with self.assertRaisesRegex(StorageError, "AS-2104"):
+                        self.pkg.verify_addresses(set(leases))
+
+
 class Updates(unittest.TestCase):
     def package(self):
         from applications import DEFAULT
@@ -257,11 +385,28 @@ class Updates(unittest.TestCase):
                          dict(settings=DEFAULT.copy(), installed=True, configured=True, desired=True,
                               state="Betriebsbereit", boot="sim"), lambda: None)
 
+    def test_legacy_and_partial_starts_but_not_explicit_stop(self):
+        from datetime import datetime
+        from nextcloud import FRONT
+        pkg = self.package()
+        now = datetime(2026, 1, 1, 3, 1)
+        with (patch("nextcloud.boot_id", return_value="sim"), patch.object(Path, "exists", return_value=True),
+              patch.object(pkg, "containers") as rows):
+            self.assertEqual(pkg.due(now), "start")
+            pkg.record["front_range"] = FRONT["ip_range"]
+            for missing in pkg.spec["services"]:
+                rows.return_value = [dict(Service=n, State="running") for n in pkg.spec["services"] if n != missing]
+                self.assertEqual(pkg.due(now), "start")
+            pkg.record["desired"] = False
+            self.assertIsNone(pkg.due(now))
+
     def test_calendar_skips_stopped_and_late(self):
         from datetime import datetime
         pkg = self.package()
+        from nextcloud import FRONT
+        pkg.record["front_range"] = FRONT["ip_range"]
         with (patch("nextcloud.boot_id", return_value="sim"), patch.object(Path, "exists", return_value=True),
-              patch.object(pkg, "containers", return_value=[dict(State="running")])):
+              patch.object(pkg, "containers", return_value=[dict(Service=n, State="running") for n in pkg.spec["services"]])):
             self.assertEqual(pkg.due(datetime(2026,1,1,3)), "update")
             self.assertIsNone(pkg.due(datetime(2026,1,1,3,1)))
             self.assertEqual(pkg.due(datetime(2026,1,1,4)), "dump")
@@ -394,23 +539,17 @@ class FailurePaths(unittest.TestCase):
         pkg = Nextcloud(catalogue()["nextcloud"], {}, Path("/sim"), {}, lambda: None)
         for method in ("step", "guard", "health", "publish"):
             self.enterContext(patch.object(pkg, method))
-        rows = [dict(Service="harp", State="running", ID="fixture")]
-        self.enterContext(patch.object(pkg, "containers", return_value=rows))
-        self.enterContext(patch.object(pkg, "occ", return_value=json.dumps(
-            dict(installed=True, needsDbUpgrade=False, maintenance=False))))
-
-        # Simulate the old race and an ordinary restart with a valid lease.
-        for ip in ("172.30.221.2", "172.30.221.3", "172.30.221.4"):
-            with patch("nextcloud.run", return_value=ip), patch.object(pkg, "compose") as compose:
-                pkg.reopen()
-                calls = [call.args for call in compose.call_args_list]
-                self.assertEqual([args[-1] for args in calls if args[0] == "up"],
-                                 ["redis", "office", "harp", "cron"])
-                if ip.endswith(".4"):
-                    self.assertNotIn(("stop", "harp"), calls)
-                else:
-                    self.assertEqual(calls[1], ("stop", "harp"))
-                    self.assertEqual(calls[2][-2:], ("cloud", "office"))
+        with (patch.object(pkg, "prepare_network") as prepare,
+              patch.object(pkg, "verify_addresses") as verify,
+              patch.object(pkg, "compose") as compose,
+              patch.object(pkg, "occ", return_value=json.dumps(
+                  dict(installed=True, needsDbUpgrade=False, maintenance=False)))):
+            pkg.reopen()
+            prepare.assert_called_once()
+            verify.assert_called_once_with({"cloud"})
+            calls = [call.args for call in compose.call_args_list]
+            self.assertEqual([args[-1] for args in calls], ["redis", "office", "harp", "cron"])
+            self.assertEqual(calls[1][-2:], ("cloud", "office"))
 
     def test_retry_legacy_wizard_preserves_images_and_secrets(self):
         from nextcloud import Nextcloud, compose_config

@@ -4,6 +4,7 @@
 """Official Nextcloud Apache package. All persistent state lives in one subvolume."""
 
 from datetime import datetime, timedelta
+from ipaddress import ip_interface, ip_network
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,12 @@ from storage import StorageError, atomic
 PENDING = "Erstinstallation ausstehend"
 READY = "Betriebsbereit"
 NETWORK = "172.30.221."
+# Docker can allocate a static address to another container while its owner
+# is stopped. Keep the entire lower half outside the dynamic allocator.
+FRONT = dict(subnet=NETWORK+"0/24", gateway=NETWORK+"1", ip_range=NETWORK+"128/25")
+STATIC = {"cloud": NETWORK+"2", "office": NETWORK+"3"}
+NETWORK_ERROR = "[AS-2103] Unerwartetes Nextcloud-Netz. Besitz, Subnetz, Gateway und Adressbereich prüfen."
+ADDRESS_ERROR = "[AS-2104] Docker-Adressen weichen vom Nextcloud-Netzplan ab. Netzwerkzuordnung prüfen."
 ROUTE = Path("/run/artimes-publish/nextcloud.caddy")
 
 # Avoid easily confused characters (0/O/o and 1/I/l). The punctuation
@@ -103,12 +110,12 @@ def compose_config(spec: dict, state: Path, images: dict, domain: str) -> dict:
                NEXTCLOUD_TRUSTED_DOMAINS=domain+" cloud", OVERWRITECLIURL="https://"+domain,
                OVERWRITEPROTOCOL="https")
     shared = [bind(state / "html", "/var/www/html"), secret("mysql"), secret("database"), secret("redis")]
-    services["cloud"] = service("cloud", {"front": {"ipv4_address": NETWORK+"2", "gw_priority": 1},
+    services["cloud"] = service("cloud", {"front": {"ipv4_address": STATIC["cloud"], "gw_priority": 1},
                                          "backend": {}}, shared, environment=env,
         healthcheck=probe("php", "-r", "exit(is_file('/var/www/html/status.php') ? 0 : 1);"))
     services["cron"] = service("cron", ["front", "backend"], shared, environment=env,
                                entrypoint="/cron.sh")
-    services["office"] = service("office", {"front": {"ipv4_address": NETWORK+"3"}}, [],
+    services["office"] = service("office", {"front": {"ipv4_address": STATIC["office"]}}, [],
         environment={"aliasgroup1": "https://"+domain+":443", "aliasgroup2": "http://cloud:80",
                      "extra_params": "--o:ssl.enable=false --o:ssl.termination=true --o:server_name="+domain},
         cap_add=["MKNOD"])
@@ -120,7 +127,7 @@ def compose_config(spec: dict, state: Path, images: dict, domain: str) -> dict:
                          HP_TRUSTED_PROXY_IPS=NETWORK+"1", HP_EXAPP_BIND_MOUNTS_DISABLED="true",
                          HP_EXAPP_BIND_MOUNTS_ENFORCE_ALL="true"))
     return dict(services=services, networks=dict(backend=dict(internal=True),
-                front=dict(name=spec["network"], ipam=dict(config=[dict(subnet=NETWORK+"0/24")]))))
+                front=dict(name=spec["network"], ipam=dict(config=[FRONT.copy()]))))
 
 
 def site(domain: str, ports: dict, password_hash="") -> str:
@@ -162,26 +169,109 @@ class Nextcloud(Package):
     def up(self, *names):
         self.step("Start und Zustandsprüfung · " + ", ".join(SERVICES[name] for name in names))
         self.guard()
-        # Docker assigns dynamic addresses in startup order. An older
-        # parallel start may have left HaRP on a static address after a
-        # partial failure. Only release a verified conflict in our project.
-        if "cloud" in names or "office" in names:
-            self.release_conflicting_harp()
+        # All paths, including checkpoint recovery, start the database pair
+        # first. Validate the real network before attaching any front service.
+        if "db" in names:
+            self.prepare_network()
 
         self.compose("up", "-d", "--no-build", "--pull", "never", "--wait",
                      "--wait-timeout", "600", *names, timeout=660)
+        # Compose may defer bridge creation until the first client joins.
+        if "cloud" in names:
+            self.verify_addresses({"cloud"})
 
-    def release_conflicting_harp(self) -> None:
+    def front_network(self, migrate=False):
+        """Recognize only our original bridge or the exact new address plan."""
+        name = self.spec["network"]
+        if migrate:
+            names = run(*DOCKER, "network", "ls", "--format", "{{.Name}}").splitlines()
+            if name not in names:
+                return None
+
+        net = json.loads(run(*DOCKER, "network", "inspect", "--format", "{{json .}}", name))
+        labels = net.get("Labels") or {}
+        check(net.get("Name") == name and net.get("Driver") == "bridge"
+              and labels.get("artimes.owner") == self.record["owner"]
+              and labels.get("com.docker.compose.project") == self.project
+              and labels.get("com.docker.compose.network") == "front", NETWORK_ERROR)
+        ipam = net.get("IPAM", {})
+        configs = ipam.get("Config") or []
+        check(ipam.get("Driver") == "default" and len(configs) == 1, NETWORK_ERROR)
+        config = configs[0]
+        check(config.get("Subnet") == FRONT["subnet"] and config.get("Gateway") == FRONT["gateway"]
+              and not config.get("AuxiliaryAddresses"), NETWORK_ERROR)
+        dynamic = config.get("IPRange")
+        if migrate and not dynamic:
+            check(not net.get("Options") and not net.get("Internal")
+                  and not net.get("EnableIPv6") and not net.get("Attachable"), NETWORK_ERROR)
+            return net
+        check(dynamic == FRONT["ip_range"], NETWORK_ERROR)
+        return None if migrate else net
+
+    def prepare_network(self) -> None:
+        """Migrate a managed bridge once. Never remove storage or other projects."""
+        self.check_inventory()
+        path = self.state / "compose.json"
+        check(not path.is_symlink(), "[AS-2018] Verlinkter Paketpfad.")
+        config = json.loads(path.read_bytes())
+        front = config["networks"]["front"]
+        check(front.get("name") == self.spec["network"]
+              and front.get("labels", {}).get("artimes.owner") == self.record["owner"], NETWORK_ERROR)
+        old = {"config": [{"subnet": FRONT["subnet"]}]}
+        target = {"config": [FRONT.copy()]}
+        check(front.get("ipam") in (old, target), NETWORK_ERROR)
+        legacy = self.front_network(migrate=True)
+        # Validate a candidate before interrupting the old deployment. Both
+        # files and the live bridge are checked independently after a crash.
+        services = config["services"]
+        check(set(services) == set(self.spec["services"]), NETWORK_ERROR)
+        for service in services.values():
+            check(service.get("labels", {}).get("artimes.owner") == self.record["owner"], NETWORK_ERROR)
+        for name, address in STATIC.items():
+            check(services[name]["networks"]["front"]["ipv4_address"] == address, NETWORK_ERROR)
+        if front["ipam"] == target and legacy is None:
+            return
+
+        front["ipam"] = target
+        # Replace the final --file argument with stdin for a dry run.
+        run(*self.compose_args()[:-1], "-", "config", "--quiet", stdin=json.dumps(config))
+        if legacy:
+            self.check_project()
+            ids = self.check_inventory()
+            check(set(legacy.get("Containers") or {}) <= ids, NETWORK_ERROR)
+            bridge = legacy.get("Id", "")
+            check(re.fullmatch("[0-9a-f]{64}", bridge), NETWORK_ERROR)
+            self.step("Nextcloud-Netz auf getrennte Adressbereiche umstellen")
+            self.publish("off")
+            # Leave MariaDB and Redis on their private backend. Only remove
+            # stopped front containers, never volumes or application files.
+            clients = ("cron", "harp", "office", "cloud")
+            self.compose("stop", "--timeout", "120", *clients, timeout=600)
+            self.compose("rm", "-f", *clients, timeout=300)
+            run(*DOCKER, "network", "rm", bridge)
+        write(path, config)
+
+    def verify_addresses(self, required: set) -> None:
+        """Check live endpoints, including the actual prefix, before publication."""
+        net = self.front_network()
+        endpoints = net.get("Containers") or {}
+        seen = set()
         for row in self.containers():
-            if row["Service"] != "harp" or row["State"] != "running":
+            name = row["Service"]
+            if row["ID"] not in endpoints:
                 continue
-
-            # Request only the address on the managed front network.
-            field = '{{with index .NetworkSettings.Networks "' + self.spec["network"] + '"}}{{.IPAddress}}{{end}}'
-            address = run(*DOCKER, "inspect", "--format", field, row["ID"]).strip()
-            if address in (NETWORK + "2", NETWORK + "3"):
-                self.step("Reservierte Netzwerkadresse freigeben · HaRP")
-                self.compose("stop", "harp", timeout=300)
+            check(name in ("cloud", "office", "harp", "cron"), ADDRESS_ERROR)
+            try:
+                address = ip_interface(endpoints[row["ID"]]["IPv4Address"])
+            except (ValueError, KeyError):
+                raise StorageError(ADDRESS_ERROR) from None
+            check(address.network == ip_network(FRONT["subnet"]), ADDRESS_ERROR)
+            if name in STATIC:
+                check(str(address.ip) == STATIC[name], ADDRESS_ERROR)
+            else:
+                check(address.ip in ip_network(FRONT["ip_range"]), ADDRESS_ERROR)
+            seen.add(name)
+        check(required <= seen and len(seen) == len(endpoints), ADDRESS_ERROR)
 
     def installed(self) -> bool:
         result = json.loads(self.occ("status", "--output=json"))
@@ -395,6 +485,7 @@ class Nextcloud(Package):
         good = {c["Service"] for c in rows if c["State"] == "running"
                 and c["Health"] in ("healthy", "", None)}
         check(good == set(self.spec["services"]), "[AS-2043] Container fehlen oder sind nicht gesund.")
+        self.verify_addresses({"cloud", "office", "harp", "cron"})
         status = json.loads(self.occ("status", "--output=json"))
         check(status.get("installed") and not status.get("maintenance") and not status.get("needsDbUpgrade"),
               "[AS-2044] Nextcloud ist nicht bereit.")
@@ -466,11 +557,17 @@ class Nextcloud(Package):
         r = self.record
         if not r.get("installed") or not r.get("desired") or r.get("interrupted") or r.get("pending"):
             return None
+        # A running legacy installation also needs one controlled start.
+        # Mark completion only after a successful launch, never on a stop.
+        if r.get("front_range") != FRONT["ip_range"]:
+            return "start"
         if r.get("boot") != boot_id() or not ROUTE.exists():
             return "start"
         # A global storage job may have stopped and restarted the engine.
         # No Docker restart policy may bypass the persisted desired state.
-        if not any(c["State"] == "running" for c in self.containers()):
+        running = {c["Service"] for c in self.containers() if c["State"] == "running"}
+        required = set(self.spec["services"]) if r.get("configured") else {"db", "redis", "cloud"}
+        if not required <= running:
             return "start"
         if not r.get("configured"):
             return "monitor" if self.installed() else None
@@ -487,8 +584,13 @@ class Nextcloud(Package):
         if now.minute % 5 == 0:
             try:
                 self.health()
+                if r.get("error", "").startswith(("[AS-2103]", "[AS-2104]")):
+                    r["error"] = ""
+                    self.save()
                 current = READY
-            except StorageError:
+            except StorageError as problem:
+                if str(problem).startswith(("[AS-2103]", "[AS-2104]")):
+                    raise
                 current = "Eingeschränkter Betrieb"
             if r["state"] != current:
                 r["state"] = current
@@ -549,6 +651,8 @@ class Nextcloud(Package):
                     self.install(r.get("domain", ""))
                 else:
                     self.perform("start" if r.get("desired") else "stop", "")
+        if action in ("install", "start", "restart") and r.get("desired"):
+            r["front_range"] = FRONT["ip_range"]
         r["boot"] = boot_id()
 
     def backup(self):

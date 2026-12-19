@@ -264,6 +264,9 @@ Für einen Bericht genügen meist Fehlernummer, Version, Schritt, Modus und die 
 | AS-2100 | … · Zeitlimit von … Sekunden erreicht. |
 | AS-2101 | … fehlgeschlagen (Code …). |
 | AS-2102 | Nextcloud-Start vor Ende des Assistenten abgebrochen. Die alte Startoption ruft `occ maintenance:update:htaccess` zu früh auf. Artimes aktualisieren und unter Docker die Einrichtung mit „Wiederherstellung prüfen“ fortsetzen. Daten behalten. |
+| AS-2103 | Das Nextcloud-Netz oder die Compose-Datei entspricht keinem bekannten Stand. Mit `sudo docker network inspect artimes-nextcloud` Projekt, Besitzkennung, Bridge, Gateway und IPAM prüfen. Keine manuelle Löschung bei ungeklärtem Besitz. |
+| AS-2104 | Ein Dienst fehlt im Frontnetz oder hat die falsche IP. Nextcloud benötigt 172.30.221.2, Office 172.30.221.3. HaRP und Cron müssen im dynamischen Bereich 172.30.221.128/25 liegen. Endpunkte prüfen und Nextcloud über ArtimesServer erneut starten. |
+| AS-2105 | Nicht verwalteter oder doppelter Container. Mit `sudo docker ps -a` auch gestoppte Container prüfen. Den Konflikt administrativ klären. ArtimesServer übernimmt oder löscht keine fremden Container. |
 
 ## DATA-Sicherung
 

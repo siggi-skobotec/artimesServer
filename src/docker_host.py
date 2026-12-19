@@ -70,7 +70,7 @@ def docker_operation(args: tuple) -> str:
             return "Collabora aus Nextcloud erreichen"
     return {
         "version": "Compose-Version abrufen", "config": "Compose-Konfiguration prüfen",
-        "stop": "Container anhalten", "down": "Container entfernen",
+        "stop": "Container anhalten", "down": "Container entfernen", "rm": "Gestoppte Container entfernen",
         "ps": "Containerzustand abrufen", "logs": "Containerprotokoll lesen",
     }.get(command[0], "Docker Compose aufrufen")
 

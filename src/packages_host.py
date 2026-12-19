@@ -152,6 +152,31 @@ class Package:
             check(identifier(self.state) == self.record["state_uuid"],
                   "[AS-2064] Paket-Subvolume geändert.")
 
+    def check_inventory(self) -> set[str]:
+        """Only the six catalogue services may persist on this appliance.
+
+        Run under the package lease. Temporary Restic containers share that
+        lease and are gone before this check. Do not trust container names
+        or grant ownership based on the Compose project name alone.
+        """
+        fields = ('{{.ID}} {{.Label "artimes.owner"}} '
+                  '{{.Label "com.docker.compose.project"}} '
+                  '{{.Label "com.docker.compose.service"}}')
+        listing = run(*DOCKER, "ps", "-a", "--no-trunc", "--format", fields)
+        ids = set()
+        services = set()
+        error = ("[AS-2105] Nicht verwalteter oder doppelter Docker-Container. "
+                 "Mit sudo docker ps -a prüfen. Fremde Container sind nicht zulässig.")
+        for line in listing.splitlines():
+            parts = line.split(" ")
+            check(len(parts) == 4, error)
+            cid, owner, project, service = parts
+            check(owner and owner == self.record.get("owner") and project == self.project, error)
+            check(service in self.spec["services"] and service not in services, error)
+            ids.add(cid)
+            services.add(service)
+        return ids
+
     def check_project(self) -> None:
         """A project name alone is not proof of ownership of existing containers."""
         selector = "label=com.docker.compose.project=" + self.project

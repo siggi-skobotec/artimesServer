@@ -292,6 +292,15 @@ class Controller:
         try:
             root = runtime.activate(pool)
             pkg = self.package(spec, pool, root, record)
+            # Check even an empty catalogue: a foreign workload must never
+            # be treated as ours. Allow explicit stop and database exports.
+            if action not in ("stop", "dump"):
+                pkg.check_inventory()
+                # Clear only our own resolved inventory alarm. Keep the
+                # history and any unrelated interrupted job intact.
+                if automatic and record.get("error", "").startswith("[AS-2105]"):
+                    record["error"] = ""
+                    self.save()
             # Only activate the runtime for an empty catalogue entry. Even
             # read-only Compose queries must use a verified project.
             if action == "tick" and not record.get("installed"):
