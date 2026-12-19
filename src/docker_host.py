@@ -81,7 +81,7 @@ def docker_reason(output: str) -> str:
     if "no space left on device" in text:
         return "[AS-2090] Kein Speicherplatz verfügbar. Freien Platz und Inodes im Docker-Pool prüfen."
     if "port is already allocated" in text or "address already in use" in text:
-        return "[AS-2091] Ein lokaler Port ist belegt. Mit sudo ss -ltnp die Ports 19081 bis 19083 prüfen."
+        return "[AS-2091] Docker meldet einen Adresskonflikt. Interne Container-IP und lokale Ports 19081 bis 19083 prüfen."
     if "cannot connect to the docker daemon" in text:
         return "[AS-2092] Docker-Dienst nicht erreichbar. Pool und systemctl status docker prüfen."
     if "unhealthy" in text or "is not running" in text or "exited (" in text:

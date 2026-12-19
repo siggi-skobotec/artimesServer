@@ -252,7 +252,7 @@ Für einen Bericht genügen meist Fehlernummer, Version, Schritt, Modus und die 
 | AS-2088 | Caddy-Übernahme nach erfolgreicher Vorprüfung fehlgeschlagen. Privaten Admin-Socket unter `/run/artimes-https/admin.sock` prüfen. Lokale Portbelegung mit `sudo ss -ltnp 'sport = :443'` und Dienstprotokoll mit `sudo journalctl -u caddy -n 40` prüfen. |
 | AS-2089 | Auch die Verwaltung ohne Nextcloud konnte nicht wieder gestartet werden. Auf dem Server `sudo systemctl status caddy` und das Dienstprotokoll prüfen. |
 | AS-2090 | Kein Speicherplatz verfügbar. Freien Platz und Inodes im Docker-Pool prüfen. |
-| AS-2091 | Ein lokaler Port ist belegt. Mit sudo ss -ltnp die Ports 19081 bis 19083 prüfen. |
+| AS-2091 | Docker meldet einen Adresskonflikt. Interne Container-IP und lokale Ports 19081 bis 19083 prüfen. |
 | AS-2092 | Docker-Dienst nicht erreichbar. Pool und systemctl status docker prüfen. |
 | AS-2093 | Container gestoppt oder nicht bereit. Unter „Container und Ressourcen“ den Zustand prüfen. |
 | AS-2094 | Zugriff verweigert. Berechtigungen und Zugang zum betroffenen Dienst prüfen. |

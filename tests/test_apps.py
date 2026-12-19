@@ -388,6 +388,30 @@ class FailurePaths(unittest.TestCase):
             self.assertIn("occ status", str(error.exception))
             self.assertNotIn("secret", str(error.exception))
 
+    def test_static_addresses_before_harp_and_partial_start_recovery(self):
+        from nextcloud import Nextcloud
+        from packages_host import catalogue
+        pkg = Nextcloud(catalogue()["nextcloud"], {}, Path("/sim"), {}, lambda: None)
+        for method in ("step", "guard", "health", "publish"):
+            self.enterContext(patch.object(pkg, method))
+        rows = [dict(Service="harp", State="running", ID="fixture")]
+        self.enterContext(patch.object(pkg, "containers", return_value=rows))
+        self.enterContext(patch.object(pkg, "occ", return_value=json.dumps(
+            dict(installed=True, needsDbUpgrade=False, maintenance=False))))
+
+        # Simulate the old race and an ordinary restart with a valid lease.
+        for ip in ("172.30.221.2", "172.30.221.3", "172.30.221.4"):
+            with patch("nextcloud.run", return_value=ip), patch.object(pkg, "compose") as compose:
+                pkg.reopen()
+                calls = [call.args for call in compose.call_args_list]
+                self.assertEqual([args[-1] for args in calls if args[0] == "up"],
+                                 ["redis", "office", "harp", "cron"])
+                if ip.endswith(".4"):
+                    self.assertNotIn(("stop", "harp"), calls)
+                else:
+                    self.assertEqual(calls[1], ("stop", "harp"))
+                    self.assertEqual(calls[2][-2:], ("cloud", "office"))
+
     def test_retry_legacy_wizard_preserves_images_and_secrets(self):
         from nextcloud import Nextcloud, compose_config
         from packages_host import catalogue, write

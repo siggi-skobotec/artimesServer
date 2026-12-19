@@ -162,8 +162,26 @@ class Nextcloud(Package):
     def up(self, *names):
         self.step("Start und Zustandsprüfung · " + ", ".join(SERVICES[name] for name in names))
         self.guard()
+        # Docker assigns dynamic addresses in startup order. An older
+        # parallel start may have left HaRP on a static address after a
+        # partial failure. Only release a verified conflict in our project.
+        if "cloud" in names or "office" in names:
+            self.release_conflicting_harp()
+
         self.compose("up", "-d", "--no-build", "--pull", "never", "--wait",
                      "--wait-timeout", "600", *names, timeout=660)
+
+    def release_conflicting_harp(self) -> None:
+        for row in self.containers():
+            if row["Service"] != "harp" or row["State"] != "running":
+                continue
+
+            # Request only the address on the managed front network.
+            field = '{{with index .NetworkSettings.Networks "' + self.spec["network"] + '"}}{{.IPAddress}}{{end}}'
+            address = run(*DOCKER, "inspect", "--format", field, row["ID"]).strip()
+            if address in (NETWORK + "2", NETWORK + "3"):
+                self.step("Reservierte Netzwerkadresse freigeben · HaRP")
+                self.compose("stop", "harp", timeout=300)
 
     def installed(self) -> bool:
         result = json.loads(self.occ("status", "--output=json"))
@@ -333,7 +351,8 @@ class Nextcloud(Package):
               "[AS-2042] Redis-Sperren fehlen.")
         self.occ("background:cron")
         self.step("Nextcloud Office und AppAPI einrichten")
-        self.up("office", "harp")
+        self.up("office")
+        self.up("harp")
         apps = json.loads(self.occ("app:list", "--output=json"))
         for name in ("richdocuments", "app_api"):
             if name in apps["disabled"]:
@@ -544,7 +563,9 @@ class Nextcloud(Package):
     def reopen(self, publish=True):
         # The proxy stays closed until migrations and functional checks pass.
         self.up("db", "redis")
-        self.up("cloud", "office", "harp")
+        # Reserve both fixed addresses before starting dynamic clients.
+        self.up("cloud", "office")
+        self.up("harp")
         result = json.loads(self.occ("status", "--output=json"))
         check(result["installed"] and not result["needsDbUpgrade"],
               "[AS-2073] Datenbankmigration ausstehend.")
