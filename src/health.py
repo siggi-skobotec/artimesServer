@@ -149,8 +149,17 @@ class Monitor:
                     elif record.get("operation") in ("install","start") or not record.get("configured"):
                         override = "initializing"
                 app = self.cache.app(name, override)
-                if name == "office" and apps["nextcloud"]["operational_state"] != "ready" and not override and app["operational_state"] != "not_ready":
-                    app["operational_state"] = apps["nextcloud"]["operational_state"]
+                # Keep the native Office checks intact. Explain inherited
+                # readiness without counting a Nextcloud failure twice.
+                if name == "office" and not override and app["operational_state"] != "not_ready":
+                    cloud = apps["nextcloud"]
+                    if cloud["operational_state"] != "ready":
+                        app["operational_state"] = cloud["operational_state"]
+                        app["dependency"] = dict(
+                            name="nextcloud",
+                            components=[k for k in REQUIRED["nextcloud"]
+                                        if cloud["components"][k]["state"] != "ready"])
+
                 app["last_success"] = self.success.get(name)
                 apps[name] = app
             if "backupserver" in apps:

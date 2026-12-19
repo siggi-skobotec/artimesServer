@@ -74,8 +74,13 @@ function probe() {
         $redis = new Redis();
         $settings = $cfg['redis'] ?? [];
         $host = $settings['host'] ?? getenv('REDIS_HOST');
-        if ($host !== 'redis') throw new Exception();
-        $redis->connect($host, $settings['port'] ?? 6379, 3);
+        // The image can persist the TCP transport in its host field.
+        // Accept only the two spellings of our Compose service. Never
+        // send the managed password to an arbitrary host or URL.
+        if (!in_array($host, ['redis', 'tcp://redis'], true)) {
+            return ['configuration_error' => true];
+        }
+        $redis->connect('redis', $settings['port'] ?? 6379, 3);
         $redis->setOption(Redis::OPT_READ_TIMEOUT, 3);
         if (!$redis->auth($settings['password'] ?? trim(file_get_contents('/run/secrets/redis')))) throw new Exception();
         if (isset($settings['dbindex'])) $redis->select($settings['dbindex']);

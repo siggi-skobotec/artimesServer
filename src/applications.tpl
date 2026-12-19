@@ -84,6 +84,17 @@
           </div>
         % end
       % end
+      % if app.get('dependency'):
+        % blocked = app['dependency']['components']
+        <p class="diagnosis {{states[app['operational_state']][0]}}">
+          Office benötigt <a href="/applications/nextcloud">Nextcloud</a>.
+          % if blocked:
+            Folgende Prüfungen sind offen oder fehlgeschlagen · {{', '.join(labels[k] for k in blocked)}}
+          % else:
+            Nextcloud meldet einen Fehler.
+          % end
+        </p>
+      % end
       % for event in app['diagnostics']:
         % if event['active']:
           <p class="diagnosis {{levels[event['severity']][0]}}"><b>{{levels[event['severity']][1]}}</b> · {{event['message']}}</p>
@@ -127,7 +138,13 @@
     % app=apps[key]
     % m=app['metrics']
     <section>
-      <div class="panel-head"><strong class="{{states[app['operational_state']][0]}}">{{states[app['operational_state']][1]}}</strong><a href="/applications/{{key}}/config">Konfiguration</a></div>
+      % detail_state = app['operational_state']
+      % if view in ('mariadb','redis') and detail_state in ('ready','not_ready','unknown'):
+        % checks = ('db',) if view == 'mariadb' else ('redis','redis_write')
+        % values = [app['components'][k]['state'] for k in checks]
+        % detail_state = next((v for v in ('not_ready','initializing','unknown') if v in values), 'ready')
+      % end
+      <div class="panel-head"><strong class="{{states[detail_state][0]}}">{{states[detail_state][1]}}</strong><a href="/applications/{{key}}/config">Konfiguration</a></div>
       <div class="line">
         % for link in dict(nextcloud=['nextcloud','mariadb','redis'],backupserver=['backupserver','history','dumps'],office=[])[key]:
           % if link != view:
@@ -135,7 +152,9 @@
           % end
         % end
       </div>
-      <small>Zuletzt erfolgreich · <time>{{app['last_success'] or ''}}</time></small>
+      % if view not in ('mariadb','redis'):
+        <small>Zuletzt erfolgreich · <time>{{app['last_success'] or ''}}</time></small>
+      % end
       % if key=='office':
         <p>Die Prüfung umfasst die Endpunkte und die WOPI-Konfiguration. Dokumentbearbeitung und Rückkanal sind nicht verifiziert.</p>
       % end
@@ -145,7 +164,21 @@
       % if view=='nextcloud':
         <p>Der physische Datenbestand umfasst auch Versionen, Papierkorb und Cache. Die HTTPS-Prüfung aus dem Servernetz bestätigt keine externe Erreichbarkeit.</p>
       % end
+      % if app.get('dependency'):
+        % blocked = app['dependency']['components']
+        <p class="diagnosis {{states[app['operational_state']][0]}}">
+          Office benötigt <a href="/applications/nextcloud">Nextcloud</a>.
+          % if blocked:
+            Folgende Prüfungen sind offen oder fehlgeschlagen · {{', '.join(labels[k] for k in blocked)}}
+          % else:
+            Nextcloud meldet einen Fehler.
+          % end
+        </p>
+      % end
       % for event in app['diagnostics']:
+        % if view in ('mariadb','redis') and not event['component'].startswith('db' if view == 'mariadb' else 'redis'):
+          % continue
+        % end
         <div><b class="{{levels[event['severity']][0] if event['active'] else 'UNKNOWN'}}">{{'Aktiv' if event['active'] else 'Behoben'}} · {{event['code']}}</b> · {{event['message']}}
           <br><small><time>{{event['first_seen']}}</time> – <time>{{event['resolved_at'] or event['last_seen']}}</time> · {{event['occurrences']}} Beobachtungen</small></div>
       % end

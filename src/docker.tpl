@@ -178,8 +178,9 @@
             <p>Der Browser fragt zuerst nach dem Zugang zur Einrichtung. Dieser Schutz verhindert, dass jemand anderes das erste Administratorkonto anlegt.</p>
             <ol>
               <li>Rufen Sie am Server mit <code>sudo artimesctl applications setup</code> das Einrichtungspasswort ab.</li>
-              <li>Öffnen Sie Nextcloud und geben Sie im Anmeldefenster den Benutzernamen <strong>setup</strong> und das kopierte Passwort ein.</li>
+              <li>Öffnen Sie Nextcloud in einem privaten Browserfenster und geben Sie im Anmeldefenster den Benutzernamen <strong>setup</strong> und das kopierte Passwort ein.</li>
               <li>Legen Sie anschließend im Nextcloud-Assistenten Ihr eigenes Administratorkonto an.</li>
+              <li>Schließen Sie nach der Einrichtung alle privaten Fenster. Melden Sie sich im normalen Fenster mit Ihrem Nextcloud-Konto an. Speichern Sie den technischen Zugang <strong>setup</strong> nicht im Browser.</li>
             </ol>
             % if record.get('url') and record.get('installed'):
               <a href="{{record['url']}}" target="_blank" rel="noopener">Nextcloud-Einrichtung starten</a>

@@ -174,6 +174,8 @@ class Cloud:
             self.events = Counter({k:v for k,v in self.events.items() if k >= time.time()-86400})
             return dict(errors_24h=sum(self.events.values()), limited=self.partial)
         result = self.call(identity, key)
+        if key.startswith("redis") and result.get("configuration_error"):
+            raise Fault("Redis-Prüfung gesperrt. Als Host wird redis oder tcp://redis erwartet.")
         expected = {"db":"sql","redis":"pong","redis_write":"verified","data":"writable"}
         if key in expected and result.get(expected[key]) is not True:
             raise ValueError()

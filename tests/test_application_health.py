@@ -4,6 +4,9 @@
 """Only synthetic measurements, responses and storage identities."""
 from datetime import datetime
 import json
+import os
+import shutil
+import subprocess
 from tempfile import TemporaryDirectory
 from pathlib import Path
 import sys
@@ -61,6 +64,29 @@ class Model(unittest.TestCase):
             self.assertFalse(monitor.cache.events[key]["active"])
             self.assertTrue(monitor.cache.events[key]["resolved_at"])
             self.assertEqual(monitor.cache.app(app)["operational_state"],"ready")
+
+    def test_office_explains_inherited_status_and_database_keeps_own_state(self):
+        monitor = sample()
+        for _ in range(2):
+            monitor.cache.observe("redis", {}, 5, probes.Fault("Redis-Test fehlgeschlagen"))
+        data = monitor.snapshot()
+        office = data["applications"]["office"]
+        self.assertEqual(office["operational_state"],"not_ready")
+        self.assertEqual(office["dependency"]["components"],["redis"])
+        self.assertEqual(office["components"]["office"]["state"],"ready")
+        self.assertEqual(office["counts"]["fatal"],0)
+        template = SimpleTemplate(name="applications.tpl", lookup=[str(SRC)])
+        def render(view):
+            return template.render(assets="/static",csrf="test",view=view,apps=data["applications"],
+                                   engine=data["engine"],size=str)
+        for view in ("overview","fragment","office"):
+            self.assertIn("Office benötigt",render(view))
+            self.assertIn("fehlgeschlagen · Redis",render(view))
+        self.assertNotIn("Redis-Test fehlgeschlagen",render("mariadb"))
+        self.assertIn("✓ Betriebsbereit",render("mariadb"))
+        self.assertIn("Redis-Test fehlgeschlagen",render("redis"))
+        monitor.cache.observe("redis", {"pong":True}, 1)
+        self.assertNotIn("dependency",monitor.snapshot()["applications"]["office"])
 
     def test_lifecycle_and_stale(self):
         monitor = sample()
@@ -123,6 +149,51 @@ class Providers(unittest.TestCase):
         for now in (dict(up=0,x=9),dict(up=2,x=3),dict(up=2)):
             self.assertFalse(probes.deltas(now,prev,"up",["x"]))
         self.assertEqual(probes.deltas(dict(up=2,x=7),prev,"up",["x"]),{"x":2})
+
+    def test_redis_image_host_formats_offline(self):
+        # Exercise the actual PHP entrypoint without extensions, network or
+        # production configuration. The fake accepts only a bare service name.
+        php = os.environ.get("TEST_PHP") or shutil.which("php")
+        if not php:
+            self.skipTest("PHP CLI unavailable")
+        fixture = """<?php
+        $CONFIG = ["redis"=>["host"=>getenv("TEST_HOST"),"password"=>"fixture"]];
+        class Redis {
+            const OPT_READ_TIMEOUT=1;
+            function connect($host,$port,$timeout) {
+                if ($host!=="redis" || $port!==6379) throw new Exception();
+            }
+            function setOption(...$args) {}
+            function auth($pw) {return $pw==="fixture";}
+            function ping() {return true;}
+            function info() {return ["connected_clients"=>2];}
+            function set($key,$value,$opts) {$this->value=$value;return true;}
+            public $value;
+            function get($key) {return $this->value;}
+            function eval($script,$args,$keys) {return 1;}
+        }
+        """
+        with TemporaryDirectory(dir=SRC.parent/"tests") as root:
+            config = Path(root)/"config"
+            config.mkdir()
+            (config/"config.php").write_text(fixture,encoding="utf-8")
+            for host in ("redis","tcp://redis","tcp://redis.invalid","redis@other",""):
+                for mode,field in (("redis","pong"),("redis_write","verified"),("redis_stats","connected_clients")):
+                    with self.subTest(host=host,mode=mode):
+                        env=dict(os.environ,TEST_HOST=host,ARTIMES_PROBE=mode,ARTIMES_URL="")
+                        raw=subprocess.check_output([php,"-n",str(SRC/"health.php")],cwd=root,env=env,timeout=5)
+                        result=json.loads(raw)
+                        if host in ("redis","tcp://redis"):
+                            self.assertTrue(result[field])
+                        else:
+                            self.assertEqual(result,{"configuration_error":True})
+
+    def test_unmanaged_redis_host_has_specific_diagnosis(self):
+        c = probes.Cloud()
+        for key in ("redis","redis_write","redis_stats"):
+            with patch.object(c,"call",return_value={"configuration_error":True}), self.assertRaises(probes.Fault) as caught:
+                c.check(key,dict(domain="cloud.example.org",owner="test"),{},{"cloud":("test","running")})
+            self.assertIn("tcp://redis",caught.exception.message)
 
     def test_redis_and_sql_reject_negative_result(self):
         c = probes.Cloud()
