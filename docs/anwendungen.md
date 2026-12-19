@@ -55,8 +55,8 @@ Die Standardwerte stehen in `health.INTERVALS`. Die Budgetprüfung läuft alle z
 | 10 s | Aktiver Lauf, Dauer, Fälligkeit und Dumpstatus |
 | 15 s | Docker-Dienst und zugeordnete Container |
 | 30 s | Internes status.php, SQL-Funktion, Redis PING |
-| 60 s | Öffentliches status.php, Cron, Datenpfad, Protokolle, Office intern, BACKUP-Kapazität |
-| 5 min | Redis-Schreibtest, SQL- und Redis-Statistik, Office extern und Integration, technische Übersicht |
+| 60 s | Cron, Datenpfad, Protokolle, Office intern, BACKUP-Kapazität |
+| 5 min | Öffentliches status.php, Redis-Schreibtest, SQL- und Redis-Statistik, Office extern und Integration, technische Übersicht |
 | 1 h | Datenverzeichnis und SQL-Größen |
 | 6 h und nach Sicherungsversuch | Lesender Repository-Zugriff außerhalb laufender Aufträge |
 

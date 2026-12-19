@@ -24,7 +24,8 @@ CONFIG = Path("/etc/artimes/ddns.json")
 RESULT = Path("/var/lib/artimes-ddns/result.json")
 ROUTE = Path("/run/artimes-publish/nextcloud.caddy")
 TYPES = {"A": 4, "AAAA": 6}
-INTERVALS = (1, 5, 10, 15, 30, 60)
+POLL_SECONDS = 300
+INTERVALS = (5, 10, 15, 30, 60)
 SERVICE = "artimes-ddns.service"
 
 
@@ -52,9 +53,8 @@ def read_result(path: Path) -> dict:
         return data if isinstance(data, dict) else {}
 
 
-def cloud_name(directory: Path) -> str:
+def cloud_name(cloud: dict) -> str:
     """Never use a browser-supplied hostname for an update or a TLS probe."""
-    cloud = load(directory / "packages.json").get("nextcloud", {})
     name = cloud.get("domain", "")
     if not cloud.get("installed") or name.endswith((".home.arpa", ".internal")):
         return ""
@@ -90,7 +90,8 @@ def control(directory: Path, fields: dict) -> dict:
     if action == "tick" and not CONFIG.exists():
         return {}
     config = load(CONFIG)
-    name = cloud_name(directory)
+    cloud = load(directory / "packages.json").get("nextcloud", {})
+    name = cloud_name(cloud)
     if action in ("disable", "save"):
         new = save_config(name, fields, config) if action == "save" else {}
         # Wait for an old job to stop before replacing credentials or disabling.
@@ -104,25 +105,36 @@ def control(directory: Path, fields: dict) -> dict:
     result = read_result(RESULT) if bound else {}
     if result.get("revision") != config.get("revision"):
         result = {}
-    # A stopped cloud or an old route left during migration is not eligible.
-    active = False
+    # DNS must recover even before the volatile Caddy route returns after
+    # boot. An explicit stop or changed package identity still pauses writes.
+    published = False
     if bound:
         try:
             with ROUTE.open(encoding="utf-8") as route:
-                active = route.readline().strip() == "https://" + name + " {"
-        except FileNotFoundError:
+                published = route.readline().strip() == "https://" + name + " {"
+        except OSError:
             pass
+    active = bound and cloud.get("desired", published) is True
     if action == "status":
         # A failed first run has no next check timestamp yet.
         due = result.get("next", config.get("created", 0))
+        overdue = bool(active and time.time() > due + 120)
+        if overdue or not active:
+            # Never display a historic match as a fresh observation.
+            result["ready"] = False
+            for row in result.get("records",{}).values():
+                row.update(state="unknown",match=False,message="Veraltet · keine aktuelle Prüfung")
+            if not result.get("records"):
+                result = {}
         result.pop("revision", None)
-        return dict(domain=name, enabled=bool(config), bound=bound, active=active,
+        return dict(domain=name, enabled=bool(config), bound=bound, active=active, published=published,
                     intervals=INTERVALS,
-                    interval=config["interval"] if bound else 1,
+                    interval=max(5,config["interval"]) if bound else 5,
                     families=config["families"] if bound else ["A"], result=result,
-                    overdue=bool(active and time.time() > due + 120))
+                    overdue=overdue)
     if active and (action != "tick" or time.time() >= result.get("next", 0)):
         systemctl("start", "--no-block", SERVICE)
+        return {"started":True}
     return {}
 
 
@@ -233,7 +245,7 @@ def certificate(name: str) -> dict:
         return dict(trusted=False, error="Caddy auf TCP 443 noch nicht erreichbar.")
 
 
-def inspect_record(config: dict, kind: str, old: dict, now: int) -> dict:
+def inspect_record(config: dict, kind: str, old: dict, now: int, *, read_only=False) -> dict:
     """A provider acknowledgement is never a successful public DNS check."""
     enabled = kind in config["families"]
     row = dict(selected=enabled, dns=[], ip="", match=False, message="",
@@ -270,6 +282,9 @@ def inspect_record(config: dict, kind: str, old: dict, now: int) -> dict:
     row["state"] = "error"
     if len(row["dns"]) > 1:
         row["message"] = "[AS-2308] Mehrere Zieladressen vorhanden. Einträge bei Joker prüfen."
+        return row
+    if read_only:
+        row["message"] = "DNS weicht von der Zieladresse ab. Keine Änderung vorgenommen."
         return row
     if row["retry"] > now:
         row["message"] = old.get("message") or "Aktualisierung ausstehend"
@@ -313,10 +328,29 @@ def poll(config: dict, old: dict) -> dict:
                for kind in TYPES}
     return dict(revision=config["revision"], records=records, checked=stamp(), epoch=now,
                 ready=all(r["match"] for r in records.values()),
-                certificate=certificate(config["domain"]), next=now + 60)
+                certificate=certificate(config["domain"]), next=now + POLL_SECONDS)
+
+
+def preview(name, families):
+    """Check both record types concurrently without loading updater credentials."""
+    from concurrent.futures import ThreadPoolExecutor
+    config = dict(domain=domain_name(name), families=families)
+    now = int(time.time())
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        tls = pool.submit(certificate, name)
+        jobs = {k:pool.submit(inspect_record,config,k,{},now,read_only=True) for k in TYPES}
+        records = {k:job.result() for k,job in jobs.items()}
+    return dict(records=records, certificate=tls.result(), checked=stamp(),
+                ready=all(r["match"] for r in records.values()))
 
 
 if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] == ["--preview"]:
+        options = json.load(sys.stdin)
+        print(json.dumps(preview(options["domain"], options["families"])))
+        raise SystemExit(0)
+
     # LoadCredential supplies a per-run private copy. Write no network
     # payloads or credentials to the journal, even on unexpected failures.
     try:

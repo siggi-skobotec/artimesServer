@@ -30,6 +30,38 @@ class Ddns(unittest.TestCase):
         self.enterContext(patch("ddns.certificate", return_value={"trusted":False}))
         self.ip = {4:"8.8.8.8", 6:"2001:4860:4860::8888"}
 
+    def test_five_minutes_and_read_only_preview(self):
+        with patch("ddns.resolve",return_value=["8.8.4.4"]), patch("ddns.public_ip",return_value=self.ip[4]), patch("ddns.https",return_value="good") as send:
+            result = ddns.preview(self.name,["A"])
+            self.assertFalse(result["ready"])
+            send.assert_not_called()
+            result = ddns.poll(dict(self.config,families=["A"]),{})
+            self.assertEqual(result["next"]-result["epoch"],300)
+            send.assert_called_once()
+
+    def test_missing_route_does_not_freeze_dns_or_show_old_match(self):
+        path = self.temp / "packages.json"
+        record = dict(installed=True,desired=True,domain=self.name)
+        path.write_text(json.dumps(dict(nextcloud=record)))
+        ddns.CONFIG.write_text(json.dumps(self.config))
+        old = dict(revision=self.config["revision"],next=123,ready=True,
+                   records={"A":dict(match=True,message="Stimmt überein")})
+        ddns.RESULT.write_text(json.dumps(old))
+        status = ddns.control(self.temp, dict(action="status"))
+        self.assertTrue(status["active"])
+        self.assertFalse(status["published"])
+        self.assertFalse(status["result"]["ready"])
+        self.assertFalse(status["result"]["records"]["A"]["match"])
+        ddns.control(self.temp,dict(action="tick"))
+        self.start.assert_called_once_with("start","--no-block",ddns.SERVICE)
+        self.start.reset_mock()
+        record["desired"]=False
+        path.write_text(json.dumps(dict(nextcloud=record)))
+        ddns.control(self.temp,dict(action="tick"))
+        self.start.assert_not_called()
+        unit=(ROOT/"systemd/artimes-ddns.service").read_text()
+        self.assertNotIn("ConditionPathExists=/run/artimes-publish",unit)
+
     def test_strict_settings(self):
         for changed in (dict(domain="evil.example.org"), dict(A=False, AAAA=False),
                         dict(login="name:other"), dict(interval=0), dict(token="")):

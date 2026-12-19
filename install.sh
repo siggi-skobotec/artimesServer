@@ -27,7 +27,7 @@ files=(
     src/packages_host.py packages/nextcloud/nextcloud.json src/applications.py
     systemd/artimes-packages.timer systemd/artimes-packages.service
     src/network.py src/network_probe.py src/proxy_config.py src/network.tpl
-    src/ddns.py src/ddns.tpl systemd/artimes-ddns.service
+    src/ddns.py src/ddns.tpl src/ddns.js systemd/artimes-ddns.service
     src/docker.tpl src/private.js
     src/nextcloud.py
     src/resources.py src/health.py src/health.php src/probes.py src/backup_health.py
@@ -738,6 +738,36 @@ prepare_account() {
 }
 
 
+run_with_status() {
+    # Keep the actual installer command in the foreground. Its output stays
+    # visible and Ctrl+C still reaches it. Only the timer runs in the background.
+    local owner=$BASHPID
+    local timer
+    local code=0
+    local started=$SECONDS
+
+    echo "  → $step …"
+    (
+        local next=$((started + 10))
+        while sleep 1; do
+            kill -0 "$owner" 2>/dev/null || break
+            if ((SECONDS >= next)); then
+                echo "    $step läuft seit $((SECONDS - started)) Sekunden …"
+                next=$((SECONDS + 10))
+            fi
+        done
+    ) &
+    timer=$!
+
+    # Stop the timer on both success and failure. Return the original
+    # command status so the global EXIT handler reports the right step.
+    "$@" || code=$?
+    kill "$timer" 2>/dev/null || true
+    wait "$timer" 2>/dev/null || true
+    return "$code"
+}
+
+
 prepare_release() {
     # Do not move an existing venv. Its generated launchers contain absolute
     # paths, so every release is prepared at its final location from the start.
@@ -759,6 +789,7 @@ prepare_release() {
         )
     fi
 
+    echo "  → Programmdateien und Prüfsummen kontrollieren …"
     check_release "$release"
     if [[ $(cd "$release" && file_digest "${release_files[@]}") != "$digest" ]]; then
         fail "Quelle während Installation verändert"
@@ -772,19 +803,28 @@ prepare_runtime() {
 
     # A completed release must remain usable without network access.
     if [[ ! -f $release/.ready ]]; then
-        python3 -I -m venv "$release/.venv"
+        step="Python-Umgebung erstellen"
+        run_with_status python3 -I -m venv "$release/.venv"
+
+        step="Python-Pakete herunterladen und installieren"
         if [[ -d wheels ]]; then
+            step="Python-Pakete aus lokalem Verzeichnis installieren"
             source_args=(--no-index --find-links "$PWD/wheels")
         fi
-        "$python" -I -m pip --isolated --disable-pip-version-check install \
+        run_with_status "$python" -I -m pip --isolated --disable-pip-version-check install \
             --only-binary=:all: --require-hashes "${source_args[@]}" \
             -r "$release/requirements.txt"
-        "$python" -I -c 'import bottle, waitress'
-        touch "$release/.ready"
+    else
+        echo "  → Vorhandene Python-Umgebung wird weiterverwendet."
     fi
 
-    # Verify the runtime even when reusing an existing release.
-    "$python" -I -c 'import bottle, waitress'
+    # Only mark a newly installed runtime ready after both imports succeed.
+    step="Python-Pakete prüfen"
+    run_with_status "$python" -I -c 'import bottle, waitress'
+    if [[ ! -f $release/.ready ]]; then
+        touch "$release/.ready"
+    fi
+    echo "  ✓ ArtimesServer und Python-Pakete sind bereit."
 }
 
 
@@ -930,6 +970,7 @@ prepare_docker
 
 heading "[3/6] ArtimesServer und Python-Pakete einrichten"
 step="Programmdateien bereitstellen"
+echo "  → $step …"
 prepare_release
 
 step="Python-Umgebung einrichten"

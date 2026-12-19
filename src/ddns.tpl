@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Siegurt Skoda (SkoBoTec UG) -->
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- See NOTICE for attribution and LICENSE for the license terms. -->
-% rebase('layout.tpl', role='admin', active='/ddns', title='DDNS & HTTPS', note='ADMIN · NEXTCLOUD', script=None)
+% rebase('layout.tpl', role='admin', active='/ddns', title='DDNS & HTTPS', note='ADMIN · NEXTCLOUD', script='/ddns.js')
   % if message:
     <p role="alert">{{message}}</p>
     <a href="/ddns">Zurück zu DDNS</a>
@@ -11,13 +11,20 @@
     % if not data['domain']:
       <p>Richten Sie zuerst unter Anwendungen eine Nextcloud mit öffentlichem Domainnamen ein.</p>
     % else:
-      <section>
+      <section id="domain-test">
         <div class="line">
           <strong>{{data['domain']}}</strong>
+          % if data['active']:
+            <form method="post" action="/ddns" id="recheck">
+              <input type="hidden" name="csrf" value="{{csrf}}">
+              <input type="hidden" name="action" value="recheck">
+              <button type="submit">Erneut prüfen</button>
+            </form>
+          % end
           % if not data['bound']:
             <b class="badge">DDNS aus</b>
           % elif not data['active']:
-            <b class="badge">Nextcloud-Route inaktiv</b>
+            <b class="badge">DDNS pausiert · Nextcloud deaktiviert</b>
           % elif data['overdue']:
             <b class="badge WARNING">Prüfung überfällig</b>
           % elif not result:
@@ -28,8 +35,12 @@
             <b class="badge WARNING">DNS prüfen</b>
           % end
         </div>
+        % if data['active'] and not data.get('published',True):
+          <p class="WARNING">Nextcloud-Route inaktiv. DynDNS läuft weiter. <a href="/network">Netzwerkdetails öffnen</a></p>
+        % end
+        <small role="status">{{'Manuell geprüft · keine DNS-Einträge geändert.' if data.get('preview') else ''}}</small>
         % if result:
-          <p>Zuletzt geprüft am <time>{{result['checked']}}</time></p>
+          <p>{{'Letzter gespeicherter Stand' if data['overdue'] or not data['active'] else 'Zuletzt geprüft am'}} <time>{{result['checked']}}</time></p>
           % for kind,row in result['records'].items():
             <h2>{{'IPv4 · A' if kind == 'A' else 'IPv6 · AAAA'}}</h2>
             <dl>
@@ -43,7 +54,9 @@
           % end
         % end
         <h2>HTTPS · Caddy</h2>
-        % if tls.get('trusted'):
+        % if data['overdue'] or not data['active']:
+          <p>Kein aktueller Zertifikatsstatus.</p>
+        % elif tls.get('trusted'):
           <p>{{tls['issuer']}} · Gültig bis <time>{{tls['expiry']}}</time> · Automatische Erneuerung durch Caddy</p>
           % if tls['soon']:
             <p role="alert">Das Zertifikat läuft in weniger als 14 Tagen ab. Caddy-Protokoll prüfen.</p>
@@ -85,7 +98,7 @@
                 % end
               </select></label>
             </div>
-            <p>Prüfung jede Minute. Wiederholte Updates frühestens nach fünf Minuten. ArtimesServer ermittelt die Adresse bei Joker und prüft den öffentlichen DNS-Stand über Google Public DNS. Bei Abweichungen aktualisiert er die ausgewählten Einträge.</p>
+            <p>Prüfung alle fünf Minuten. Wiederholte Updates frühestens nach fünf Minuten. ArtimesServer ermittelt die Adresse bei Joker und prüft den öffentlichen DNS-Stand über Google Public DNS. Bei Abweichungen aktualisiert er die ausgewählten Einträge.</p>
           % end
           <label>ArtimesServer-Passwort für admin<input type="password" name="password" required autocomplete="current-password" maxlength="256"></label>
           <div class="line">

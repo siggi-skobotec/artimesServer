@@ -30,7 +30,7 @@ Nextcloud wird über drei Wege beurteilt.
 
 1. Intern nutzt die Anzeige den vorhandenen Anwendungsmonitor.
 2. Alle 30 Sekunden prüft der lokale Client den konfigurierten Host über Loopback auf 443 mit unveränderter Zertifikatsidentität und SNI.
-3. Ein unabhängiger Worker prüft ungefähr jede Minute die lokal aufgelösten IPv4- und IPv6-Ziele. Der Client folgt keinen Redirects. Nur HTTP 200 mit passender Nextcloud-Produktkennung und typkorrekten Statusfeldern gilt als plausible Antwort. Installation, Wartung und Upgradebedarf werden separat beurteilt. Das verwaltete Paket veröffentlicht Nextcloud im URL-Wurzelpfad. Unterpfade und eine eindeutige Instanzkennung sind noch nicht unterstützt.
+3. Ein unabhängiger Worker prüft alle fünf Minuten die lokal aufgelösten IPv4- und IPv6-Ziele. Der Client folgt keinen Redirects. Nur HTTP 200 mit passender Nextcloud-Produktkennung und typkorrekten Statusfeldern gilt als plausible Antwort. Installation, Wartung und Upgradebedarf werden separat beurteilt. Das verwaltete Paket veröffentlicht Nextcloud im URL-Wurzelpfad. Unterpfade und eine eindeutige Instanzkennung sind noch nicht unterstützt.
 
 Die Übersicht trennt die lokale Betriebsbereitschaft von Warnungen und Fehlern einzelner Wege. Split-DNS, CGNAT und NAT-Loopback können die Ergebnisse beeinflussen. Eine unabhängige externe Sonde ist für Zabbix vorgesehen und erscheint bis dahin als „Nicht geprüft“.
 
@@ -40,7 +40,7 @@ Der gewünschte Betrieb steht im Paketjournal auf SYSTEM. Nach Kaltstart fehlt d
 
 Der Netzwerkmonitor löst den bestehenden artimes-ddns.service aus. Es gibt weiterhin nur einen Updater. Der [Joker-Dienst](https://joker.com/faq/books/jokercom-faq-en/page/dynamic-dns-dyndns) liefert die öffentliche Quelladresse. Für IPv6 verlangt ArtimesServer eine passende stabile lokale GUA oder eine eindeutige stabile Adresse im selben Präfix. Das Backend vergleicht sämtliche relevanten A- und AAAA-Antworten des öffentlichen rekursiven Resolvers. Die Detailseite zeigt zusätzlich die lokale DNS-Antwort und die gemeldete TTL. Eine direkte autoritative Abfrage ist noch offen.
 
-Nur good und nochg gelten als Bestätigung des Providers. Erst der spätere DNS-Abgleich bestätigt das Ergebnis. Die Prüfung läuft ungefähr minütlich und nach Adressänderungen. Schreibwiederholungen berücksichtigen TTL, eingestelltes Intervall und steigende Wartezeiten. Die bestehenden Zugangsdaten bleiben erhalten. Sie werden nicht in der Statusantwort ausgegeben. Details zur Einrichtung stehen in [Netzwerk und HTTPS](netz.md).
+Nur good und nochg gelten als Bestätigung des Providers. Erst der spätere DNS-Abgleich bestätigt das Ergebnis. Die Prüfung läuft alle fünf Minuten und nach Adressänderungen. Schreibwiederholungen berücksichtigen TTL, eingestelltes Intervall und steigende Wartezeiten. Die bestehenden Zugangsdaten bleiben erhalten. Sie werden nicht in der Statusantwort ausgegeben. Details zur Einrichtung stehen in [Netzwerk und HTTPS](netz.md).
 
 ## Bedienung und Zabbix
 

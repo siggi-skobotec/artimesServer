@@ -18,14 +18,14 @@ import ddns
 import https_config as https
 import proxy_config as proxy
 
-INTERVALS = dict(network=15, local=30, public=60, renewal=300, cooldown=300)
+INTERVALS = dict(network=15, local=30, public=ddns.POLL_SECONDS, renewal=300, cooldown=300)
 CA = Path("/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt")
 INTERFACES = Path("/etc/artimes/management-interfaces")
 DNS_STATES = dict(current="Aktuell", pending="Aktualisierung läuft", warning="Verzögert",
                   error="Fehler", disabled="Nicht konfiguriert", unknown="Unbekannt")
 
 
-def query(options, timeout=14):
+def query(options, timeout=14, *, preview=False):
     # The daemon has no IP sockets. A disposable systemd user receives
     # only public information on stdin, never the CA directory or credentials.
     command = ["systemd-run", "--quiet", "--wait", "--pipe", "--collect",
@@ -33,7 +33,11 @@ def query(options, timeout=14):
                "-p", "PrivateTmp=yes", "-p", "PrivateDevices=yes",
                "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes",
                "-p", "CapabilityBoundingSet=", "-p", f"RuntimeMaxSec={timeout}s",
-               "/usr/bin/python3", "-IB", str(Path(__file__).with_name("network_probe.py"))]
+               "/usr/bin/python3"]
+    if preview:
+        command.extend(["-EsB", str(Path(__file__).with_name("ddns.py")), "--preview"])
+    else:
+        command.extend(["-IB", str(Path(__file__).with_name("network_probe.py"))])
     output = subprocess.run(command, input=json.dumps(options).encode(), timeout=timeout+3,
                             capture_output=True, check=True)
     return json.loads(output.stdout)
@@ -173,6 +177,8 @@ class Network:
         self.public_result = None
         self.ddns_worker = None
         self.last_tick = None
+        self.next_preview = 0
+        self.next_ddns = 0
         self.last_renewal = None
 
     def snapshot(self):
@@ -342,13 +348,39 @@ class Network:
             self.public_worker = threading.Thread(target=self.remote,args=(name,),daemon=True)
             self.public_worker.start()
 
+    def recheck(self):
+        """One admin action, no browser-provided destination or write authority."""
+        from storage import StorageError
+        with self.api.ddns_lock:
+            status = ddns.control(self.api.manager.directory, {"action":"status"})
+            if not status["active"]:
+                raise StorageError("[AS-2301] Keine aktive DynDNS-Domain.")
+            if time.monotonic() < self.next_preview:
+                raise StorageError("[AS-2313] Bitte vor der nächsten Prüfung einige Sekunden warten.")
+            self.next_preview = time.monotonic()+15
+        try:
+            options = dict(domain=status["domain"], families=status["families"])
+            result = query(options,timeout=30,preview=True)
+        except (OSError,ValueError,subprocess.SubprocessError):
+            raise StorageError("[AS-2305] Manuelle DynDNS-Prüfung fehlgeschlagen.") from None
+        # The next scheduled check and provider backoff are unaffected.
+        self.last_public = 0
+        status.update(result=result, overdue=False, preview=True)
+        return status
+
     def dns_tick(self, force):
         # Only the existing systemd unit has provider credentials and IP
         # access. Schedule it separately from both disk work and local TLS.
         try:
             with self.api.ddns_lock:
+                # Limit retries even if the worker crashes before persisting
+                # its next deadline. Keep manual and address-change checks.
+                now = time.monotonic()
+                if not force and now < self.next_ddns:
+                    return
                 action = "check" if force else "tick"
-                ddns.control(self.api.manager.directory, {"action":action})
+                if ddns.control(self.api.manager.directory, {"action":action}).get("started"):
+                    self.next_ddns = now + ddns.POLL_SECONDS
         except Exception:
             logging.warning("DynDNS-Prüfung konnte nicht gestartet werden.")
 

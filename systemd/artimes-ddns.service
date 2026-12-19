@@ -8,7 +8,8 @@
 Description=ArtimesServer Nextcloud DNS and certificate check
 After=network-online.target
 ConditionPathExists=/etc/artimes/ddns.json
-ConditionPathExists=/run/artimes-publish/nextcloud.caddy
+# The daemon checks the persistent domain and desired state. DNS can be
+# required before Caddy has published a route for that domain.
 
 [Service]
 Type=oneshot

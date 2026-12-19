@@ -311,3 +311,4 @@ Für einen Bericht genügen meist Fehlernummer, Version, Schritt, Modus und die 
 | AS-2310 | DynA oder DynAAAA für diesen Namen bei Joker einrichten. |
 | AS-2311 | DDNS-Änderung nicht bestätigt. Anbieter und Verbindung prüfen. |
 | AS-2312 | DDNS-Einstellungen nicht verfügbar. Verwaltungsdienst prüfen. |
+| AS-2313 | Manuelle Domainprüfung zu früh wiederholt. Nach 15 Sekunden erneut versuchen. |

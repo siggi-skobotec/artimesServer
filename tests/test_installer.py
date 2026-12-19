@@ -77,6 +77,20 @@ class Installer(unittest.TestCase):
         for file in ("install.sh", "src/artimesctl", "tests/lab.sh", "tests/restore-lab.sh"):
             subprocess.run([BASH, "-n", file], cwd=ROOT, check=True)
 
+    def test_step_three_progress_preserves_exit_code(self):
+        # Exercise only the timer with a harmless synthetic foreground job.
+        helper = SCRIPT.split("run_with_status() {",1)[1].split("prepare_release() {",1)[0]
+        body = "run_with_status() {" + helper.replace("started + 10","started + 1")
+        body += """
+step="Testschritt"
+slow_job() { sleep 2; return 37; }
+run_with_status slow_job
+"""
+        result = subprocess.run([BASH,"--noprofile","--norc","-s"],input=body,cwd=ROOT,
+                                encoding="utf-8",capture_output=True,timeout=10)
+        self.assertEqual(result.returncode,37,result.stderr)
+        self.assertIn("Testschritt läuft seit",result.stdout)
+
     def test_default_only_checks(self):
         result = self.run_check()
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -15,7 +15,7 @@ import probes
 from packages_host import timestamp
 from storage import StorageError
 
-INTERVALS = dict(engine=15, cloud=30, public=60, db=30, redis=30, cron=60, data=60,
+INTERVALS = dict(engine=15, cloud=30, public=300, db=30, redis=30, cron=60, data=60,
                  redis_write=300, db_stats=300, redis_stats=300, size=3600, db_size=3600,
                  logs=60, db_logs=60, office=60, office_public=300, integration=300,
                  capacity=60, repository=21600, technical=300)

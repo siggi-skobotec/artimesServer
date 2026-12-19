@@ -322,14 +322,17 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
         message = ""
         data = None
         try:
-            if submitted:
+            if submitted and request.forms.get("action") == "recheck":
+                data = storage_call("ddns", action="recheck")
+            elif submitted:
                 fields = {k: request.forms.getunicode(k, "") for k in
                           ("action", "domain", "interval", "login", "token", "password")}
                 for kind in ("A", "AAAA"):
                     fields[kind] = request.forms.get(kind) == "yes"
                 storage_call("ddns", **fields)
                 redirect("/ddns", 303)
-            data = storage_call("ddns", action="status")
+            else:
+                data = storage_call("ddns", action="status")
         except StorageError as error:
             message = str(error)
         except (OSError, ValueError, KeyError):
@@ -489,7 +492,7 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
 
     # Fingerprint the entire bundle so relative CSS references always resolve
     # to the matching images. Freeze the bytes served under this prefix.
-    types = {"applications.js": "text/javascript", "artimes-bibliothek.png": "image/png", "style.css": "text/css; charset=UTF-8",
+    types = {"ddns.js": "text/javascript", "applications.js": "text/javascript", "artimes-bibliothek.png": "image/png", "style.css": "text/css; charset=UTF-8",
              "layout.js": "text/javascript", "usage.js": "application/javascript",
              "private.js": "application/javascript", "artimes-icons.svg": "image/svg+xml",
              "warning.svg": "image/svg+xml", "chevron-right.svg": "image/svg+xml"}

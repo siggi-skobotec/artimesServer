@@ -77,6 +77,8 @@ class StorageAPI:
         require(manager is not None, "Speicherjournal nicht lesbar. Keine Speicherfreigabe.", 1306)
         if operation == "storage.ddns":
             action = request.get("action")
+            if action == "recheck":
+                return self.network.recheck()
             if action not in ("status", "save", "check", "disable"):
                 raise StorageError("[AS-2304] Unbekannte DDNS-Aktion.")
             if action != "status" and uid != 0:
