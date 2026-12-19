@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import proxy_config
 
 from docker_host import check, run, GIB, SERVICES
 from https_config import valid_name
@@ -279,6 +280,10 @@ class Nextcloud(Package):
     def publish(self, mode: str):
         """Close all public routes during migration. The installer requires a
         separate random setup password, including on a routable domain."""
+        with proxy_config.LOCK:
+            self.publish_locked(mode)
+
+    def publish_locked(self, mode):
         import grp
         ROUTE.parent.mkdir(mode=0o755, exist_ok=True)
         ROUTE.parent.chmod(0o755)
@@ -300,22 +305,23 @@ class Nextcloud(Package):
 
     def apply_route(self):
         """Report which boundary failed without exposing the setup hash."""
-        failure = ("[AS-2040] Vorprüfung der HTTPS-Konfiguration für Nextcloud fehlgeschlagen. "
-                   "Caddy-Version und erzeugte Konfiguration prüfen. Port 443 wurde noch nicht getestet.")
         try:
-            run("python3", "-IB", str(Path(__file__).with_name("https_config.py")), "--check")
-            failure = ("[AS-2088] Caddy konnte die geprüfte HTTPS-Konfiguration nicht starten. "
-                       "Port 443 und das Dienstprotokoll mit journalctl -u caddy prüfen.")
-            run("systemctl", "restart", "caddy.service")
-        except StorageError:
+            proxy_config.sync(proxy_config.current_names())
+        except StorageError as problem:
+            failure = str(problem)
             # Always close the old application route, even when the candidate
             # failed validation during a transition into maintenance mode.
             ROUTE.unlink(missing_ok=True)
             try:
-                run("systemctl", "restart", "caddy.service")
+                # A rejected application route normally leaves the existing
+                # management listener intact. Verify it before considering restart.
+                proxy_config.sync(proxy_config.current_names())
             except StorageError:
-                raise StorageError("[AS-2089] Auch der Neustart der Verwaltung ohne Nextcloud "
-                                   "ist fehlgeschlagen. Am Server journalctl -u caddy prüfen.") from None
+                try:
+                    proxy_config.emergency_close(run)
+                except StorageError:
+                    raise StorageError("[AS-2089] Verwaltung ohne Nextcloud nicht bestätigt. "
+                                       "Am Server journalctl -u caddy prüfen.") from None
             raise StorageError(failure) from None
 
     def configure(self):

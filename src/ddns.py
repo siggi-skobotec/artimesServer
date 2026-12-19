@@ -17,14 +17,14 @@ import subprocess
 import time
 from urllib.parse import urlencode
 
-from https_config import domain_name
+from https_config import domain_name, eligible, interface_hosts
 from storage import StorageError, atomic
 
 CONFIG = Path("/etc/artimes/ddns.json")
 RESULT = Path("/var/lib/artimes-ddns/result.json")
 ROUTE = Path("/run/artimes-publish/nextcloud.caddy")
 TYPES = {"A": 4, "AAAA": 6}
-INTERVALS = (5, 10, 15, 30, 60)
+INTERVALS = (1, 5, 10, 15, 30, 60)
 SERVICE = "artimes-ddns.service"
 
 
@@ -69,6 +69,8 @@ def save_config(name: str, fields: dict, old: dict) -> dict:
     if not families or interval not in {str(n) for n in INTERVALS}:
         raise StorageError("[AS-2302] A und/oder AAAA sowie gültiges Prüfintervall wählen.")
     login = fields.get("login")
+    if not login and old.get("domain") == name:
+        login = old.get("login")
     password = fields.get("token")
     # Retain a blank password only for the exact same host and login.
     if not password and old.get("domain") == name and old.get("login") == login:
@@ -115,8 +117,8 @@ def control(directory: Path, fields: dict) -> dict:
         due = result.get("next", config.get("created", 0))
         result.pop("revision", None)
         return dict(domain=name, enabled=bool(config), bound=bound, active=active,
-                    login=config["login"] if bound else "", intervals=INTERVALS,
-                    interval=config["interval"] if bound else 5,
+                    intervals=INTERVALS,
+                    interval=config["interval"] if bound else 1,
                     families=config["families"] if bound else ["A"], result=result,
                     overdue=bool(active and time.time() > due + 120))
     if active and (action != "tick" or time.time() >= result.get("next", 0)):
@@ -160,11 +162,15 @@ def public_ip(version: int) -> str:
 
     # Privacy extensions often select a temporary outbound address. Require
     # either the exact stable IP or a unique permanent peer on the same prefix.
-    raw = subprocess.check_output(["ip", "-j", "-6", "address", "show", "up", "scope", "global"],
+    raw = subprocess.check_output(["ip", "-j", "-d", "-6", "address", "show", "up", "scope", "global"],
                                   timeout=5, stderr=subprocess.DEVNULL)
     candidates = set()
     for link in json.loads(raw):
+        if not eligible(link):
+            continue
         for info in link.get("addr_info", []):
+            if not interface_hosts({"addr_info":[info]}):
+                continue
             if not info.get("local") or info.get("preferred_life_time") == 0:
                 continue
             if any(info.get(k) for k in ("temporary", "tentative", "deprecated", "dadfailed")):
@@ -179,6 +185,11 @@ def public_ip(version: int) -> str:
     return candidates.pop()
 
 
+class Addresses(list):
+    """Preserve list comparisons while carrying the recursive resolver TTL."""
+    ttl = None
+
+
 def resolve(name: str, kind: str) -> list:
     """Query public DNS over HTTPS so local split DNS cannot mask a stale record."""
     query = urlencode(dict(name=name, type=kind, edns_client_subnet="0.0.0.0/0"))
@@ -186,12 +197,20 @@ def resolve(name: str, kind: str) -> list:
     if data["Status"] not in (0, 3) or data.get("TC"):
         raise ValueError("DNS")
     addresses = set()
+    ttl = []
     for row in data.get("Answer", []):
         if row["type"] == 5:
             raise ValueError("CNAME")
         if row["type"] == (1 if kind == "A" else 28):
-            addresses.add(str(ip_address(row["data"])))
-    return sorted(addresses)
+            address = ip_address(row["data"])
+            if address.version != TYPES[kind]:
+                raise ValueError()
+            addresses.add(str(address))
+            if "TTL" in row:
+                ttl.append(int(row["TTL"]))
+    result = Addresses(sorted(addresses))
+    result.ttl = min(ttl, default=None)
+    return result
 
 
 def certificate(name: str) -> dict:
@@ -221,13 +240,18 @@ def inspect_record(config: dict, kind: str, old: dict, now: int) -> dict:
                updated=old.get("updated", ""), changed=old.get("changed", ""),
                previous=old.get("previous", ""), failures=old.get("failures", 0),
                retry=old.get("retry", 0))
+    for key in ("attempt", "confirmed", "matched", "detected", "provider", "pending_until", "mismatch"):
+        row[key] = old.get(key)
+    row["state"] = "warning"
     try:
         row["dns"] = resolve(config["domain"], kind)
+        row["ttl"] = getattr(row["dns"], "ttl", None)
     except (OSError, HTTPException, ValueError, KeyError, TypeError):
         row["message"] = "[AS-2306] Öffentliche DNS-Abfrage fehlgeschlagen. CNAME und DNS prüfen."
         return row
     if not enabled:
         row["match"] = not row["dns"]
+        row["state"] = "disabled" if row["match"] else "error"
         row["message"] = "Nicht aktiv" if row["match"] else "Noch veröffentlicht. Eintrag bei Joker prüfen."
         return row
     try:
@@ -237,16 +261,22 @@ def inspect_record(config: dict, kind: str, old: dict, now: int) -> dict:
         return row
     if row["previous"] and address != row["previous"]:
         row["changed"] = stamp()
-        row["retry"] = 0
-    row.update(ip=address, previous=address)
+        row.update(retry=0, failures=0, mismatch=None, pending_until=None)
+    row.update(ip=address, previous=address, detected=now)
     if row["dns"] == [address]:
-        row.update(match=True, message="Stimmt überein", failures=0, retry=0)
+        row.update(match=True, state="current", matched=now, mismatch=None, pending_until=None, message="Stimmt überein", failures=0, retry=0)
         return row
+    row["mismatch"] = row["mismatch"] or now
+    row["state"] = "error"
     if len(row["dns"]) > 1:
         row["message"] = "[AS-2308] Mehrere Zieladressen vorhanden. Einträge bei Joker prüfen."
         return row
     if row["retry"] > now:
         row["message"] = old.get("message") or "Aktualisierung ausstehend"
+        if row.get("pending_until"):
+            row["state"] = "pending" if now < row["pending_until"] else "warning"
+            if now - row["mismatch"] > max(900, (row.get("ttl") or 0)*2):
+                row.update(state="error", message="DNS weicht weiterhin vom bestätigten Ziel ab.")
         return row
 
     query = urlencode(dict(hostname=config["domain"], myip=address))
@@ -255,7 +285,10 @@ def inspect_record(config: dict, kind: str, old: dict, now: int) -> dict:
         status = reply[0].lower() if reply else ""
     except (OSError, HTTPException, ValueError):
         status = ""
+    row.update(attempt=now, provider=status if status in ("good","nochg","badauth","nohost","notfqdn","abuse","911") else "error",
+               pending_until=None)
     if status in ("good", "nochg"):
+        row.update(confirmed=now, state="pending", pending_until=now+max(120, row.get("ttl") or 0))
         row.update(updated=stamp(), message="Von Joker bestätigt. Warte auf öffentliches DNS.")
     elif status == "badauth":
         row["message"] = "[AS-2309] Joker lehnt die DynDNS-Zugangsdaten ab."
@@ -265,7 +298,10 @@ def inspect_record(config: dict, kind: str, old: dict, now: int) -> dict:
         row["message"] = "[AS-2311] DDNS-Änderung nicht bestätigt. Anbieter und Verbindung prüfen."
     # Poll DNS on schedule while backing off repeated provider writes.
     row["failures"] = min(7, row["failures"] + 1)
-    row["retry"] = now + min(21600, 300 * 2 ** (row["failures"] - 1))
+    delay = max(300, config["interval"]*60, row.get("ttl") or 0)
+    row["retry"] = now + min(21600, delay * 2 ** (row["failures"] - 1))
+    if status in ("badauth", "abuse", "911"):
+        row["retry"] = now + 21600
     return row
 
 
@@ -275,9 +311,9 @@ def poll(config: dict, old: dict) -> dict:
         old = {}
     records = {kind: inspect_record(config, kind, old.get("records", {}).get(kind, {}), now)
                for kind in TYPES}
-    return dict(revision=config["revision"], records=records, checked=stamp(),
+    return dict(revision=config["revision"], records=records, checked=stamp(), epoch=now,
                 ready=all(r["match"] for r in records.values()),
-                certificate=certificate(config["domain"]), next=now + 60 * config["interval"])
+                certificate=certificate(config["domain"]), next=now + 60)
 
 
 if __name__ == "__main__":

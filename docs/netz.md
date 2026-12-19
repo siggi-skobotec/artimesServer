@@ -2,6 +2,8 @@
 
 Der Prototyp benötigt weder Domain noch öffentlichen Dienst. Für die spätere Produktionsfreigabe sind ein weltweit gültiger vollständiger DNS-Name, extern erreichbare Kundenanwendungen (insbesondere Nextcloud) und ein öffentlich vertrauenswürdiges HTTPS-Zertifikat Pflicht. Individuelle Domain im Servicevertrag oder kundeneigene Domain, keine feste Hauptdomain.
 
+Die [Netzwerküberwachung](netzwerkmonitor.md) gleicht die lokalen Verwaltungsadressen laufend ab. Den Status zeigt **Übersicht → Netzwerk & Erreichbarkeit → Details**.
+
 ## Caddy auf dem Host
 
 [Caddy](https://caddyserver.com/docs/automatic-https) vereint automatische Zertifikatsbeschaffung und Erneuerung mit dem [Reverse Proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy). ArtimesServer nutzt Caddy auf SYSTEM vor dem lokalen Web-Socket. Nur der Proxy braucht private Zertifikatsschlüssel. Kein selbst entwickeltes ACME, TLS oder CA-System. [Apache](https://httpd.apache.org/docs/2.4/howto/reverse_proxy.html) mit [Certbot](https://eff-certbot.readthedocs.io/en/stable/using.html) ist möglich, erfordert aber getrennte Proxy- und Erneuerungskonfiguration. Die spätere Anwendung darf weiterhin Apache im Container nutzen. Noch keine praktische Proxyqualifizierung.
@@ -23,11 +25,11 @@ Auf dem Server den Beispielnamen durch die eigene Domain ersetzen. Die Datei ent
 
 ```bash
 echo 'server.example.org' | sudo tee /etc/artimes/domain
-sudo systemctl restart artimes-web caddy
+sudo artimesctl network status
 sudo journalctl -u caddy -n 30
 ```
 
-Caddy beantragt und erneuert das Zertifikat für den Domainnamen automatisch bei Let’s Encrypt. Der Name wird dabei öffentlich in Zertifikatstransparenzprotokollen sichtbar. Nach Bestätigung die Oberfläche über `https://server.example.org:8443` öffnen. Die lokale IP-Adresse bleibt während und nach der Prüfung mit lokalem Zertifikat erreichbar. Ein öffentliches Domainzertifikat gilt nicht für die lokale IP. Bei fehlerhafter Eingabe die Domain-Datei leeren und beide Dienste neu starten.
+Caddy beantragt und erneuert das Zertifikat für den Domainnamen automatisch bei Let’s Encrypt. Der Name wird dabei öffentlich in Zertifikatstransparenzprotokollen sichtbar. Nach Bestätigung die Oberfläche über `https://server.example.org:8443` öffnen. Die lokale IP-Adresse bleibt während und nach der Prüfung mit lokalem Zertifikat erreichbar. Ein öffentliches Domainzertifikat gilt nicht für die lokale IP. Bei fehlerhafter Eingabe die Domain-Datei leeren und den nächsten Abgleich abwarten.
 
 ## DDNS für Nextcloud
 
@@ -35,16 +37,16 @@ Der folgende Ablauf verwendet den bereits bei der Nextcloud-Installation gewähl
 
 1. Prüfe, welche Adressen von außen erreichbar sind. Bei DS-Lite oder CGNAT ist eine eingehende IPv4-Verbindung oft unmöglich. Für IPv4 TCP 443 an Caddy weiterleiten, für IPv6 TCP 443 zur stabilen Serveradresse in der Firewall zulassen. Keine Freigabe für die Verwaltung erforderlich.
 2. Aktiviere [DynDNS bei Joker.com](https://joker.com/faq/books/jokercom-faq-en/page/dynamic-dns-dyndns). Prüfe bestehende DNS-Einträge und lege für den Host [DynA und/oder DynAAAA](https://joker.com/faq/books/jokercom-faq-en/page/dns-records-supported-by-jokercom-nameservice) an. Verwende die separaten DynDNS-Zugangsdaten. Die Rechte können mehrere Einträge der Domain betreffen. Vor Weitergabe an Kunden den Berechtigungsumfang prüfen. Joker nennt ein Limit von 20 dynamischen Einträgen je Domain.
-3. Öffne als admin **DDNS & HTTPS**. Kontrolliere die angezeigte Domain, wähle IPv4 (A), IPv6 (AAAA) oder beide und das Prüfintervall. Gib die DynDNS-Zugangsdaten ein und bestätige mit dem ArtimesServer-Adminpasswort über **Speichern und abgleichen**.
+3. Öffne als admin **DDNS & HTTPS**. Kontrolliere die angezeigte Domain, wähle IPv4 (A), IPv6 (AAAA) oder beide und das Wiederholungsintervall für fehlgeschlagene Updates. Gib die DynDNS-Zugangsdaten ein und bestätige mit dem ArtimesServer-Adminpasswort über **Speichern und abgleichen**.
 4. Über **Status aktualisieren** den letzten Befund ansehen. **Jetzt abgleichen** prüft die gespeicherte Konfiguration erneut. Ein abgewählter Eintrag wird bei Joker nicht gelöscht. Dort verbliebene Adressen prüfen, insbesondere [veraltete IPv6-Ziele](https://letsencrypt.org/docs/ipv6-support/).
 5. Prüfe aus einem externen Netz jede aktivierte Adressfamilie und das Zertifikat im Browser. Die Anzeige prüft das lokal von Caddy für den Domainnamen ausgelieferte Zertifikat einschließlich Aussteller und Ablaufdatum. Sie testet weder Router noch Firewall. [Caddy](https://caddyserver.com/docs/caddyfile/directives/tls#issuers) versucht bei der Ausstellung und Erneuerung zuerst Let’s Encrypt per TLS-ALPN-01. Bis zum nächsten erfolgreichen Versuch kann ein lokales Zertifikat aktiv bleiben. DDNS erzwingt keinen Neustart und löscht keine Zertifikate.
 
 ### Betrieb und Fehlerdiagnose
 
-Der Minutentimer `artimes-packages.timer` startet bei Fälligkeit `artimes-ddns.service`. Die Prüfung läuft alle 5, 10, 15, 30 oder 60 Minuten, standardmäßig alle 5 Minuten. Sie pausiert bei fehlender Nextcloud-Route oder geändertem Domainnamen. **DDNS deaktivieren** entfernt die lokale Konfiguration samt Zugangsdaten und lässt externe Einträge bestehen.
+Der Netzwerkmonitor startet bei Fälligkeit den bestehenden `artimes-ddns.service`. Die DNS-Prüfung erfolgt ungefähr einmal pro Minute. Das gespeicherte Intervall bestimmt die Wartezeit bis zur erneuten Schreibanforderung, mindestens fünf Minuten. Sie pausiert bei fehlender Nextcloud-Route oder geändertem Domainnamen. **DDNS deaktivieren** entfernt die lokale Konfiguration samt Zugangsdaten und lässt externe Einträge bestehen.
 
 Joker ermittelt die öffentliche Adresse je ausgewählter Familie. Für IPv6 muss eine stabile lokale Adresse eindeutig zugeordnet werden können. Der Dienst fragt beide DNS-Typen über [Google Public DNS per HTTPS](https://developers.google.com/speed/public-dns/docs/doh/json) ab. Google erhält dabei den Domainnamen und sieht die Quelladresse. Bei CNAME, mehreren Zielen desselben Typs oder fehlgeschlagener Abfrage wird der betroffene Typ nicht geändert. Bei Abweichung sendet der Dienst die neue Adresse an Joker. Erst eine passende öffentliche DNS-Antwort bestätigt den Abgleich. Wiederholte Schreibversuche warten zwischen fünf Minuten und sechs Stunden.
 
-Die Datei `/etc/artimes/ddns.json` enthält das DynDNS-Passwort im Klartext und ist nur für root lesbar. systemd stellt sie dem isolierten Dienst über LoadCredential bereit. Die Anmeldung erfolgt über HTTP Basic innerhalb von HTTPS. Zugangsdaten gehören weder in URLs noch in Protokolle oder Supportanfragen. Bei überfälliger Prüfung `systemctl status artimes-ddns` und `systemctl status artimes-packages.timer` prüfen. Bei Zertifikatsproblemen hilft `journalctl -u caddy -n 30`.
+Die Datei `/etc/artimes/ddns.json` enthält das DynDNS-Passwort im Klartext und ist nur für root lesbar. systemd stellt sie dem isolierten Dienst über LoadCredential bereit. Die Anmeldung erfolgt über HTTP Basic innerhalb von HTTPS. Zugangsdaten gehören weder in URLs noch in Protokolle oder Supportanfragen. Bei überfälliger Prüfung `systemctl status artimes-ddns` und `systemctl status artimes-rctrl` prüfen. Bei Zertifikatsproblemen hilft `journalctl -u caddy -n 30`.
 
 Die automatisierten Tests simulieren Anbieter und Zertifikatsprüfung. Vor Produktivfreigabe sind ein echter Adresswechsel mit Joker, der externe Zugriff je Adressfamilie und der Wechsel vom lokalen zum öffentlichen Zertifikat zu prüfen.

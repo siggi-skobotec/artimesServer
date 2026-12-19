@@ -93,3 +93,22 @@ for (const button of buttons) button.addEventListener("click", () => {
 document.addEventListener("visibilitychange", refresh);
 const timer = setInterval(refresh,2000);
 refresh();
+
+// Refresh the admin card independently of the two-second resource feed.
+// The response contains only escaped, same-origin status markup.
+async function updateNetwork() {
+    const card = document.getElementById("network-card");
+    if (!card || document.hidden) return;
+    try {
+        const response = await fetch("/network/summary", {cache:"no-store",signal:AbortSignal.timeout(8000)});
+        if (!response.ok) throw new Error();
+        const doc = new DOMParser().parseFromString(await response.text(),"text/html");
+        const updated = doc.getElementById("network-card");
+        if (!updated) throw new Error();
+        localize(updated);
+        if (!card.contains(document.activeElement)) card.replaceWith(updated);
+    } catch {
+        card.querySelector("[role=alert]").hidden = false;
+    }
+}
+if (document.getElementById("network-card")) setInterval(updateNetwork,15000);

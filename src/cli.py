@@ -123,11 +123,26 @@ def storage_command(arguments: list[str]) -> int:
 def main() -> int:
     """Keep initial setup repeatable and require an explicit reset for any change."""
     parser = argparse.ArgumentParser(prog="artimesctl")
-    parser.add_argument("command", choices=["status", "init", "password", "storage", "docker", "applications", "system"])
+    parser.add_argument("command", choices=["status", "init", "password", "storage", "docker", "applications", "system", "network"])
     parser.add_argument("arguments", nargs="*")
+    parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("Root-Rechte erforderlich")
+
+    if args.command == "network":
+        if args.arguments not in (["status"], ["dns"], ["https"]):
+            parser.error("network status | dns | https")
+        try:
+            result = storage_call("network")
+        except (StorageError, ValueError, OSError):
+            parser.error("Netzwerkstatus derzeit nicht verfügbar.")
+        fields = {"dns": ("dns","dns_domain","dns_checked","records","answers","dns_stale"),
+                  "https": ("ready","service","admin","web","tls","paths","internal","public","external")}
+        if args.arguments[0] in fields:
+            result = {k:result.get(k) for k in (*fields[args.arguments[0]],"checked_at","stale")}
+        print(json.dumps(result,ensure_ascii=False,indent=None if args.json else 2))
+        return 0
 
     if args.command in ("applications", "system"):
         try:

@@ -33,7 +33,7 @@ sudo openssl x509 -in /var/lib/caddy/.local/share/caddy/pki/authorities/local/ro
 
 3. Wenn du dieser Zertifizierungsstelle vertraust, das geprüfte Stammzertifikat möglichst nur in einem separaten Browserprofil als vertrauenswürdig importieren. Das Vertrauen gilt auch für weitere von dieser Stelle signierte Namen. Keine Warnung ungeprüft übergehen. Alternativ die [bestätigte Domain](netz.md#domain-einrichten) nutzen.
 
-Die Sitzung läuft nach 30 Minuten ab. Cookies sind mit Secure, HttpOnly und SameSite=Strict geschützt. Bei geänderten IP-Adressen die Hostliste mit `sudo systemctl restart artimes-web caddy` aktualisieren und neu anmelden.
+Die Sitzung läuft nach 30 Minuten ab. Cookies sind mit Secure, HttpOnly und SameSite=Strict geschützt. Bei geänderten IP-Adressen den [automatischen Abgleich](netzwerkmonitor.md) abwarten und über die neue Adresse anmelden.
 
 admin sieht Details und kann neue Speicherverbünde anlegen. user sieht nur die reduzierte Übersicht. Über lokale Konsole oder verifiziertes SSH mit Root-Rechten:
 

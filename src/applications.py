@@ -288,6 +288,7 @@ class Controller:
 
     def execute(self, lease, spec, pool, record, action, domain):
         previous = record["state"]
+        automatic = action == "tick"
         try:
             root = runtime.activate(pool)
             pkg = self.package(spec, pool, root, record)
@@ -313,7 +314,11 @@ class Controller:
             # Do not log subprocess arguments, tracebacks or generated secrets.
             message = str(error) if isinstance(error, StorageError) else "[AS-2037] Paketvorgang fehlgeschlagen."
             logging.error("Paket %s · %s · %s", spec["id"], action, message)
-            if action in ("dump", "check") or (action == "update" and not record.get("updating")):
+            if automatic and action == "start" and record.get("configured") and not record.get("pending"):
+                # The next timer tick may retry a transient boot failure.
+                # Never turn an update or explicit stop into an automatic start.
+                record.update(state="Start ausstehend", interrupted="")
+            elif action in ("dump", "check") or (action == "update" and not record.get("updating")):
                 record["state"] = previous
             elif record.get("operation"):
                 # Retrying an initial setup must not turn a normal startup

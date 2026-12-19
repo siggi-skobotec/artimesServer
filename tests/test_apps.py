@@ -141,16 +141,18 @@ class Compose(unittest.TestCase):
         from nextcloud import Nextcloud
         from packages_host import catalogue
         pkg = Nextcloud(catalogue()["nextcloud"], {}, Path("/sim"), {}, lambda: None)
-        error = StorageError("synthetic private output")
-        for code, results in (("2040", [error, ""]), ("2088", ["", error, ""]),
-                              ("2089", [error, error])):
+        for code in ("2040","2088","2089"):
+            failure = StorageError("[AS-"+("2040" if code=="2040" else "2088")+"] Test")
             with self.subTest(code=code), patch("nextcloud.ROUTE") as route, \
-                    patch("nextcloud.run", side_effect=results) as run:
+                    patch("proxy_config.current_names",return_value=[]), patch("proxy_config._emergencies",[]), \
+                    patch("proxy_config.sync",side_effect=failure), patch("nextcloud.run") as run:
+                if code=="2089":
+                    run.side_effect = StorageError("synthetic private output")
                 with self.assertRaisesRegex(StorageError, "AS-" + code) as raised:
                     pkg.apply_route()
                 self.assertNotIn("private", str(raised.exception))
                 route.unlink.assert_called_once_with(missing_ok=True)
-                run.assert_called_with("systemctl", "restart", "caddy.service")
+                run.assert_called_with("systemctl", "restart", "caddy.service",timeout=45)
 
     def test_typable_passwords_and_legacy_secrets(self):
         from nextcloud import new_credential, valid_credential

@@ -15,6 +15,7 @@ from threading import Lock, Thread
 import signal
 from resources import Resources
 from health import Monitor
+from network import Network
 import time
 
 import auth
@@ -38,6 +39,7 @@ class StorageAPI:
         self.apps = None
         self.resources = Resources(manager)
         self.monitor = None
+        self.network = Network(self)
         self.attempts = deque()
         self.lock = Lock()
         self.ddns_lock = Lock()
@@ -61,6 +63,8 @@ class StorageAPI:
         operation = request.get("op")
         owner = "root" if uid == 0 else "web"
         manager = self.manager
+        if operation == "storage.network":
+            return self.network.snapshot()
         if operation == "storage.metrics":
             interval = request.get("interval")
             if interval not in (15, 300, None):
@@ -80,14 +84,6 @@ class StorageAPI:
             with self.ddns_lock:
                 return ddns.control(manager.directory, request)
         if operation == "storage.apps":
-            # The root-only package timer already wakes once a minute.
-            # A network problem must not block local storage and package jobs.
-            if uid == 0 and request.get("action") == "tick":
-                try:
-                    with self.ddns_lock:
-                        ddns.control(manager.directory, {"action": "tick"})
-                except (StorageError, ValueError, OSError, KeyError, TypeError):
-                    logging.warning("DDNS-Auftrag nicht verfügbar. Einstellungen prüfen.")
             # Keep damaged package metadata isolated from storage recovery.
             with self.lock:
                 if self.apps is None:
@@ -259,6 +255,7 @@ def main() -> None:
         Thread(target=sampler.collect, daemon=True).start()
         writer = Thread(target=sampler.persist, daemon=True)
         writer.start()
+        Thread(target=api.network.run, daemon=True).start()
         if manager:
             try:
                 api.apps = Controller(manager)
@@ -278,6 +275,7 @@ def main() -> None:
         finally:
             if api.monitor:
                 api.monitor.stop.set()
+            api.network.stop.set()
             sampler.stop.set()
             writer.join(timeout=8)
 

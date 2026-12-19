@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # See NOTICE for attribution and LICENSE for the license terms.
 
-# The existing minute timer queues this worker only for a configured cloud.
+# The infrastructure monitor queues this worker only for a configured cloud.
 # Keep outbound HTTPS out of the web and root management processes.
 [Unit]
 Description=ArtimesServer Nextcloud DNS and certificate check

@@ -64,6 +64,8 @@ Die [Anleitung und der Testbericht](docs/docker.md) beschreiben Zertifikate, Sic
 
 ## DDNS & HTTPS
 
+Bei Adresswechseln aktualisiert ArtimesServer die HTTPS-Verwaltung automatisch. Unter **Übersicht → Netzwerk & Erreichbarkeit** findest du den [Netzwerkstatus](docs/netzwerkmonitor.md).
+
 Für eine öffentliche Nextcloud-Domain bei Joker.com DynDNS aktivieren und DynA (IPv4), DynAAAA (IPv6) oder beide einrichten. Unter **DDNS & HTTPS** die passenden Adressfamilien wählen, die separaten DynDNS-Zugangsdaten eintragen und **Speichern und abgleichen** wählen.
 
 ArtimesServer prüft die DNS-Einträge standardmäßig alle fünf Minuten. Caddy benötigt für Let’s Encrypt von außen erreichbares TCP 443 auf jeder veröffentlichten Adresse. [Einrichtung und Zertifikatsprüfung](docs/netz.md#ddns-für-nextcloud)

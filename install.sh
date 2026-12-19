@@ -26,6 +26,7 @@ files=(
     src/cli.py src/auth.py src/inventory.py src/daemon.py
     src/packages_host.py packages/nextcloud/nextcloud.json src/applications.py
     systemd/artimes-packages.timer systemd/artimes-packages.service
+    src/network.py src/network_probe.py src/proxy_config.py src/network.tpl
     src/ddns.py src/ddns.tpl systemd/artimes-ddns.service
     src/docker.tpl src/private.js
     src/nextcloud.py

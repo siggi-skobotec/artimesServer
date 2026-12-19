@@ -75,6 +75,9 @@
           </section>
         </div>
         </section>
+        % if admin:
+          % include('network.tpl', net=report.get('network',{}),view='summary')
+        % end
         <!-- Both roles share the same history without application identifiers. -->
         <section class="line compact range-picker">
           <h2>Systemauslastung</h2>

@@ -6,6 +6,7 @@
 from collections import Counter, deque
 from hashlib import sha256
 import hmac
+import json
 import os
 from pathlib import Path
 import secrets
@@ -18,7 +19,8 @@ from waitress import serve
 import auth
 from daemon import status, storage_call
 from storage import FLAGS, PROFILES, StorageError, require
-from https_config import domain_name, local_names
+from https_config import base_names, domain_name, local_names
+from proxy_config import HOSTS
 from inventory import HERE, disk_caption, display_key, mounts, walk
 
 
@@ -138,7 +140,7 @@ def pool_cards(storage: dict, disks: list) -> list:
 
 
 def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
-               preferences=Path("/var/lib/artimes-web/hidden-disks")) -> Bottle:
+               host_file=None, preferences=Path("/var/lib/artimes-web/hidden-disks")) -> Bottle:
     """Build an isolated app with shared session state for its worker threads."""
     app = Bottle()
     hosts = {f"{name}:{port}" for name in names}
@@ -196,7 +198,17 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
     def guard():
         """Check the configured HTTPS host and restrict POSTs to small same-origin forms."""
         host = request.environ.get("HTTP_HOST", "").lower()
-        if host not in hosts or request.environ.get("wsgi.url_scheme") != "https":
+        # Read the atomically replaced, root-owned allowlist. Never derive
+        # trust from the request or from forwarded client headers.
+        allowed = hosts
+        if host_file is not None:
+            try:
+                saved = set(json.loads(host_file.read_bytes()))
+                if f"127.0.0.1:{port}" in saved:
+                    allowed = saved
+            except (OSError,ValueError,TypeError):
+                pass
+        if host not in allowed or request.environ.get("wsgi.url_scheme") != "https":
             raise HTTPError(400)
         if request.method == "POST":
             if not same_origin():
@@ -276,6 +288,29 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
     storage_page = SimpleTemplate(name="storage.tpl", lookup=[str(HERE)])
     docker_page = SimpleTemplate(name="docker.tpl", lookup=[str(HERE)])
     network_page = SimpleTemplate(name="ddns.tpl", lookup=[str(HERE)])
+
+    connectivity = SimpleTemplate(name="network.tpl", lookup=[str(HERE)])
+
+    def network_report():
+        # A rolling upgrade may briefly supply no data or an older schema.
+        # This must not prevent administrators from opening the dashboard.
+        try:
+            data = storage_call("network")
+            if data.get("schema_version") == 1:
+                return data
+        except (OSError, StorageError, ValueError):
+            pass
+        return {}
+
+    @app.get("/network")
+    @app.get("/network/<view>")
+    def connectivity_view(view="details"):
+        entry = current()
+        if not entry or entry["role"] != "admin":
+            raise HTTPError(403)
+        if view not in ("summary","details"):
+            raise HTTPError(404)
+        return connectivity.render(assets=assets, csrf=entry["csrf"], net=network_report(), view=view)
 
     @app.route("/ddns", method=["GET", "POST"])
     def network_view():
@@ -478,6 +513,12 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
     for name in bundle:
         register_asset(name)
 
+    @app.get("/healthz")
+    def health_marker():
+        # Check the real proxy path without allocating anonymous sessions.
+        response.content_type = "text/plain"
+        return "ArtimesServer-Web"
+
     @app.get("/login")
     def login_page():
         """Give each anonymous visitor a short-lived session for the login form."""
@@ -546,6 +587,7 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
             managed = {pool["uuid"] for pool in cards if pool["uuid"]}
             report["volumes"] = [v for v in report["volumes"]
                                  if v["kind"] != "btrfs" or v["uuid"] not in managed]
+            report["network"] = network_report()
             report["cards"] = cards
             return render(entry, report)
         except (OSError, ValueError, KeyError, TypeError):
@@ -596,11 +638,14 @@ if __name__ == "__main__":
     port = int(Path("/etc/artimes/port").read_text())
     if not 1024 <= port <= 65535:
         raise SystemExit("Port ungültig")
-    names = local_names()
+    try:
+        names = local_names()
+    except SystemExit:
+        names = base_names()
     domain = domain_name(Path("/etc/artimes/domain").read_text())
     if domain:
         names.append(domain)
-    serve(create_app(port, names=names), unix_socket="/run/artimes-web/http.sock",
+    serve(create_app(port, names=names, host_file=HOSTS), unix_socket="/run/artimes-web/http.sock",
           unix_socket_perms="660", url_scheme="https", threads=4,
           max_request_body_size=65536, max_request_header_size=8192,
           expose_tracebacks=False)

@@ -9,7 +9,7 @@
     % result = data['result']
     % tls = result.get('certificate', {})
     % if not data['domain']:
-      <p>Richten Sie zuerst in Docker eine Nextcloud mit öffentlichem Domainnamen ein.</p>
+      <p>Richten Sie zuerst unter Anwendungen eine Nextcloud mit öffentlichem Domainnamen ein.</p>
     % else:
       <section>
         <div class="line">
@@ -77,15 +77,15 @@
             </div>
             <p>Abgewählte Einträge bleiben bei Joker bestehen. Entfernen Sie veraltete Adressen dort, damit alle Clients Nextcloud erreichen.</p>
             <div class="grid">
-              <label>DynDNS-Benutzername<input name="login" value="{{data['login']}}" autocomplete="off" maxlength="256" required></label>
+              <label>DynDNS-Benutzername<input name="login" autocomplete="off" maxlength="256" placeholder="{{'Leer lassen zum Beibehalten' if data['bound'] else ''}}" {{'' if data['bound'] else 'required'}}></label>
               <label>DynDNS-Passwort<input type="password" name="token" autocomplete="new-password" maxlength="256" placeholder="{{'Leer lassen zum Beibehalten' if data['bound'] else ''}}" {{'' if data['bound'] else 'required'}}></label>
-              <label>Prüfintervall<select name="interval">
+              <label>Wiederholung bei Abweichung<select name="interval">
                 % for minutes in data['intervals']:
-                  <option value="{{minutes}}" {{'selected' if minutes == data['interval'] else ''}}>Alle {{minutes}} Minuten</option>
+                  <option value="{{minutes}}" {{'selected' if minutes == data['interval'] else ''}}>Nach {{minutes}} min</option>
                 % end
               </select></label>
             </div>
-            <p>ArtimesServer ermittelt die Adresse bei Joker und prüft den öffentlichen DNS-Stand über Google Public DNS. Bei Abweichungen aktualisiert er die ausgewählten Einträge.</p>
+            <p>Prüfung jede Minute. Wiederholte Updates frühestens nach fünf Minuten. ArtimesServer ermittelt die Adresse bei Joker und prüft den öffentlichen DNS-Stand über Google Public DNS. Bei Abweichungen aktualisiert er die ausgewählten Einträge.</p>
           % end
           <label>ArtimesServer-Passwort für admin<input type="password" name="password" required autocomplete="current-password" maxlength="256"></label>
           <div class="line">

@@ -722,6 +722,38 @@ class Browser(unittest.TestCase):
         self.assertNotIn(form["csrf"], self.body)
         self.assertEqual(self.headers["cache-control"], "no-store")
 
+    def test_dynamic_hosts_retain_origin_check(self):
+        hosts = self.preferences.with_name("hosts.json")
+        self.app = web.create_app(8443,fixture,host_file=hosts,preferences=self.preferences)
+        old, new = "192.168.10.11:8443", "[fd01::5]:8443"
+        hosts.write_text(json.dumps(["127.0.0.1:8443",old]))
+        self.assertEqual(self.call("/healthz",host=old),200)
+        self.assertFalse(self.cookie)
+        self.assertEqual(self.call("/healthz",host=new),400)
+        hosts.write_text(json.dumps(["127.0.0.1:8443",new]))
+        self.assertEqual(self.call("/healthz",host=old),400)
+        self.assertEqual(self.call("/login",host=new),200)
+        self.assertEqual(self.call("/login",dict(csrf=self.token()),host=new),403)
+
+    def test_network_status_fragments(self):
+        from network import Network
+        self.assertEqual(self.call("/network"),403)
+        self.login("user")
+        token=self.token()
+        self.assertEqual(self.call("/network/summary"),403)
+        self.assertEqual(self.call("/network"),403)
+        self.call("/logout",dict(csrf=token))
+        self.login("admin")
+        monitor=Network(None)
+        monitor.publish()
+        self.storage.return_value=monitor.snapshot()
+        for path in ("/network","/network/summary"):
+            self.assertEqual(self.call(path),200)
+            self.assertIn("Nicht geprüft",self.body)
+            self.assertNotIn('type="password"',self.body)
+            self.assertEqual(self.headers["cache-control"],"no-store")
+        self.assertEqual(self.call("/network/test"),404)
+
     def test_https_network_hosts(self):
         names = ["192.168.10.11", "[2001:db8::1]", "server.example.org"]
         self.app = web.create_app(9443, fixture, names=names)

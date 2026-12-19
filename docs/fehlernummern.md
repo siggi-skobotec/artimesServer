@@ -249,7 +249,7 @@ Für einen Bericht genügen meist Fehlernummer, Version, Schritt, Modus und die 
 | AS-2085 | Separaten DNS-Namen für Nextcloud verwenden. |
 | AS-2086 | Paket inzwischen geändert. Löschung gesperrt. |
 | AS-2087 | Kein unterbrochener Auftrag zur Wiederherstellung. |
-| AS-2088 | Caddy-Start nach erfolgreicher Vorprüfung fehlgeschlagen. Lokale Portbelegung mit `sudo ss -ltnp 'sport = :443'` und Dienstprotokoll mit `sudo journalctl -u caddy -n 40` prüfen. |
+| AS-2088 | Caddy-Übernahme nach erfolgreicher Vorprüfung fehlgeschlagen. Privaten Admin-Socket unter `/run/artimes-https/admin.sock` prüfen. Lokale Portbelegung mit `sudo ss -ltnp 'sport = :443'` und Dienstprotokoll mit `sudo journalctl -u caddy -n 40` prüfen. |
 | AS-2089 | Auch die Verwaltung ohne Nextcloud konnte nicht wieder gestartet werden. Auf dem Server `sudo systemctl status caddy` und das Dienstprotokoll prüfen. |
 | AS-2090 | Kein Speicherplatz verfügbar. Freien Platz und Inodes im Docker-Pool prüfen. |
 | AS-2091 | Ein lokaler Port ist belegt. Mit sudo ss -ltnp die Ports 19081 bis 19083 prüfen. |
