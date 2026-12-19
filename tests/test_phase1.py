@@ -726,6 +726,19 @@ class Browser(unittest.TestCase):
         self.assertNotIn(form["csrf"], self.body)
         self.assertEqual(self.headers["cache-control"], "no-store")
 
+    def test_late_dhcp_while_daemon_has_no_verified_hosts(self):
+        hosts = self.preferences.with_name("hosts.json")
+        self.app = web.create_app(8443,fixture,host_file=hosts,preferences=self.preferences)
+        address = "192.168.10.11:8443"
+        with patch("web.local_names", return_value=["192.168.10.11"]) as scan:
+            self.assertEqual(self.call("/login", host=address), 200)
+            self.assertEqual(self.call("/login", dict(csrf=self.token()), host=address), 403)
+            self.assertEqual(self.call("/login", host="unknown.example:8443"), 400)
+            self.assertEqual(self.call("/login", host="192.168.10.11:9000"), 400)
+            scan.assert_called_once()
+            hosts.write_text(json.dumps(["127.0.0.1:8443"]))
+            self.assertEqual(self.call("/login", host=address), 400)
+
     def test_dynamic_hosts_retain_origin_check(self):
         hosts = self.preferences.with_name("hosts.json")
         self.app = web.create_app(8443,fixture,host_file=hosts,preferences=self.preferences)

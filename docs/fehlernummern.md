@@ -201,7 +201,7 @@ Für einen Bericht genügen meist Fehlernummer, Version, Schritt, Modus und die 
 | AS-2037 | Paketvorgang fehlgeschlagen. |
 | AS-2038 | Paketdienst nicht erreichbar. Status erneut prüfen. |
 | AS-2039 | DNS-Namen wie cloud.home.arpa verwenden. |
-| AS-2040 | HTTPS-Vorprüfung fehlgeschlagen. Bei älteren Artimes-Versionen auch Dienststart prüfen. Caddy 2.6.2 erwartet `basicauth`. Artimes aktualisieren und die Einrichtung fortsetzen. |
+| AS-2040 | HTTPS-Vorprüfung fehlgeschlagen. Bei einem Programmstartfehler oder Zeitlimit die Meldung in `journalctl -u artimes-rctrl` prüfen. Bei einem Exitcode auch den temporären systemd-Prüfdienst und die Leserechte der Caddy-Gruppe prüfen. Caddy 2.6.2 erwartet `basicauth`. Artimes aktualisieren und die Einrichtung fortsetzen. |
 | AS-2041 | Nextcloud verwendet nicht MariaDB. |
 | AS-2042 | Redis-Sperren fehlen. |
 | AS-2043 | Container fehlen oder sind nicht gesund. |

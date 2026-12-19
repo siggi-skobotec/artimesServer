@@ -144,6 +144,11 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
     """Build an isolated app with shared session state for its worker threads."""
     app = Bottle()
     hosts = {f"{name}:{port}" for name in names}
+    # DHCP can finish after the web process starts. Until the daemon has
+    # published its first verified list, refresh local interfaces at most
+    # once per monitor interval. Never take names from request headers.
+    fallback_hosts = hosts
+    fallback_until = 0.0
     sessions = {}
     failures = deque()
     lock = RLock()
@@ -200,12 +205,25 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
         host = request.environ.get("HTTP_HOST", "").lower()
         # Read the atomically replaced, root-owned allowlist. Never derive
         # trust from the request or from forwarded client headers.
+        nonlocal fallback_hosts, fallback_until
         allowed = hosts
         if host_file is not None:
             try:
                 saved = set(json.loads(host_file.read_bytes()))
                 if f"127.0.0.1:{port}" in saved:
                     allowed = saved
+            except FileNotFoundError:
+                # A published list always wins. Only recover a missing boot
+                # list, never override an explicit rejection or unreadable file.
+                with lock:
+                    now = time.monotonic()
+                    if now >= fallback_until:
+                        fallback_until = now + 15
+                        try:
+                            fallback_hosts = hosts | {f"{name}:{port}" for name in local_names()}
+                        except (SystemExit, OSError, ValueError):
+                            fallback_hosts = hosts
+                    allowed = fallback_hosts
             except (OSError,ValueError,TypeError):
                 pass
         if host not in allowed or request.environ.get("wsgi.url_scheme") != "https":

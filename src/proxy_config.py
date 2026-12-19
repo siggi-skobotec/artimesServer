@@ -74,9 +74,22 @@ def adapt(text):
     try:
         atomic(stage, text.encode(), 0o640)
         os.chown(stage, 0, grp.getgrnam("caddy").gr_gid)
-        result = subprocess.run(["/usr/bin/caddy","adapt","--adapter","caddyfile","--config",str(stage)],
-                                capture_output=True, timeout=8, check=True,
-                                user="caddy", group="caddy", extra_groups=[], cwd="/")
+        # Delegate the user transition to systemd instead of dropping
+        # privileges in a child of the multithreaded management daemon.
+        # Caddy 2.6 needs a readable path. A pipe owned by root cannot
+        # simply be reopened via /dev/stdin after changing identities.
+        command = [
+            "systemd-run", "--quiet", "--wait", "--pipe", "--collect",
+            "-p", "User=caddy", "-p", "Group=caddy", "-p", "UMask=0077",
+            "-p", "NoNewPrivileges=yes", "-p", "CapabilityBoundingSet=",
+            "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes",
+            "-p", "PrivateTmp=yes", "-p", "PrivateDevices=yes",
+            "-p", "RestrictAddressFamilies=AF_UNIX AF_NETLINK",
+            "-p", "RuntimeMaxSec=8s",
+            "/usr/bin/caddy", "adapt", "--adapter", "caddyfile", "--config", str(stage),
+        ]
+        result = subprocess.run(command, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=12, check=True)
     finally:
         stage.unlink(missing_ok=True)
     data = json.loads(result.stdout)
@@ -117,9 +130,19 @@ def sync(names, current=None):
         HOSTS.parent.mkdir(mode=0o755, exist_ok=True)
         HOSTS.parent.chmod(0o755)
         candidate = adapt(text)
-    except Exception:
-        record("Konfigurationsprüfung fehlgeschlagen")
-        raise StorageError("[AS-2040] HTTPS-Konfiguration abgelehnt. Caddy-Version prüfen.") from None
+    except Exception as error:
+        # Configuration and stderr can contain the setup password hash.
+        # Report only fixed categories and numeric operating system errors.
+        if isinstance(error, subprocess.TimeoutExpired):
+            detail = "Zeitlimit für Caddy-Prüfung überschritten"
+        elif isinstance(error, subprocess.CalledProcessError):
+            detail = f"Caddy-Prüfdienst beendet (Code {error.returncode})"
+        elif isinstance(error, OSError):
+            detail = f"Dateizugriff oder Programmstart fehlgeschlagen (errno {error.errno})"
+        else:
+            detail = f"HTTPS-Konfiguration nicht lesbar ({type(error).__name__})"
+        record(detail)
+        raise StorageError(f"[AS-2040] {detail}. Dienstprotokoll von artimes-rctrl prüfen.") from None
     try:
         if current is None:
             current = admin()

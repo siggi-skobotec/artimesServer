@@ -137,6 +137,31 @@ real_sync = proxy.sync
 
 
 class Connections(unittest.TestCase):
+    def test_adapter_runs_as_caddy_with_private_staging_file(self):
+        import subprocess
+        groups = Mock()
+        groups.getgrnam.return_value.gr_gid = 100
+        expected = {"admin":{"listen":https.ADMIN}, "apps":{"http":{"servers":{"srv0":{}}}}}
+        with (tempfile.TemporaryDirectory(dir=ROOT/"tests") as tmp,
+              patch.dict(sys.modules, {"grp":groups}), patch.object(proxy, "_cached", None),
+              patch.object(proxy, "HOSTS", Path(tmp)/"hosts.json"),
+              patch.object(proxy.os, "chown", create=True),
+              patch.object(proxy.subprocess, "run") as run):
+            run.return_value.stdout = json.dumps(expected)
+            self.assertEqual(proxy.adapt("private fixture"),expected)
+            args = run.call_args.args[0]
+            self.assertEqual(args[0], "systemd-run")
+            self.assertIn("User=caddy",args)
+            self.assertIn("RestrictAddressFamilies=AF_UNIX AF_NETLINK",args)
+            self.assertNotIn("private fixture",str(args))
+            self.assertFalse(Path(args[-1]).exists())
+            run.side_effect = subprocess.CalledProcessError(203,args,stderr=b"private fixture")
+            with patch("https_config.render",return_value=("other",8443,"")):
+                with self.assertRaisesRegex(StorageError,"AS-2040.*203") as error:
+                    real_sync(https.base_names())
+            self.assertNotIn("private fixture", str(error.exception))
+            self.assertFalse(Path(args[-1]).exists())
+
     def test_admin_private_and_no_tcp_fallback(self):
         text = https.config(8443,https.base_names(),"")
         self.assertIn("admin unix//run/artimes-https/admin.sock",text)
