@@ -539,6 +539,32 @@ class Browser(unittest.TestCase):
         self.assertIn("/dev/nvme0n1", self.body)
         self.assertFalse(self.preferences.exists())
 
+    def test_system_admin_only(self):
+        self.login("user")
+        token = self.token()
+        self.assertEqual(self.call("/system"), 403)
+        self.assertEqual(self.call("/system", dict(action="reboot", csrf=token)), 403)
+        self.storage.assert_not_called()
+        self.call("/logout", {"csrf":token})
+        self.login("admin")
+        self.assertIn('href="/system"', self.body)
+        order = ["sata1", "sata2", "m2_1", "m2_2", "m2_3", "m2_4"]
+        self.storage.return_value = dict(revision="a"*40, job={}, busy=False,
+            leds=dict(supported=True, order=order, mode="disabled", error=""))
+        self.assertEqual(self.call("/system"), 200)
+        self.assertIn("Alle sechs", self.body)
+        self.assertIn("Update starten", self.body)
+        self.assertIn("Server neu starten", self.body)
+        token = self.token()
+        self.assertEqual(self.call("/system", dict(action="update", csrf="wrong")), 403)
+        self.assertEqual(self.call("/system", dict(action="shell", csrf=token)), 400)
+        for action in ("leds", "update", "reboot"):
+            fields = dict(action=action, confirm="yes", password="fixture", csrf=token, mode="off")
+            fields.update({"slot"+str(i):port for i,port in enumerate(order)})
+            self.assertEqual(self.call("/system", fields), 303)
+            self.storage.assert_called_with("system", action=action, password="fixture",
+                                            confirmed=True, mode="off", order=order)
+
     def test_network_admin_only(self):
         self.login("user")
         token = self.token()

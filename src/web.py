@@ -305,6 +305,7 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
 
     storage_page = SimpleTemplate(name="storage.tpl", lookup=[str(HERE)])
     docker_page = SimpleTemplate(name="docker.tpl", lookup=[str(HERE)])
+    system_page = SimpleTemplate(name="system.tpl", lookup=[str(HERE)])
     network_page = SimpleTemplate(name="ddns.tpl", lookup=[str(HERE)])
 
     connectivity = SimpleTemplate(name="network.tpl", lookup=[str(HERE)])
@@ -329,6 +330,33 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
         if view not in ("summary","details"):
             raise HTTPError(404)
         return connectivity.render(assets=assets, csrf=entry["csrf"], net=network_report(), view=view)
+
+    @app.route("/system", method=["GET", "POST"])
+    def system_view():
+        """Require an admin session, CSRF and fresh credentials for changes."""
+        submitted = request.method == "POST"
+        entry = csrf() if submitted else current()
+        if not entry or entry["role"] != "admin":
+            raise HTTPError(403)
+        data = None
+        message = ""
+        accepted = request.query.get("accepted", "")
+        try:
+            if submitted:
+                action = request.forms.get("action")
+                if action not in ("update", "reboot", "leds"):
+                    raise HTTPError(400)
+                storage_call("system", action=action, password=request.forms.getunicode("password", ""),
+                             confirmed=request.forms.get("confirm") == "yes", mode=request.forms.get("mode"),
+                             order=[request.forms.get("slot" + str(i)) for i in range(6)])
+                redirect("/system?accepted=" + action, 303)
+            data = storage_call("system", action="status")
+        except StorageError as problem:
+            message = str(problem)
+        except (OSError, ValueError, KeyError):
+            message = "[AS-1315] Systemverwaltung nicht erreichbar. Dienst prüfen."
+        return system_page.render(assets=assets, csrf=entry["csrf"], data=data,
+                                  message=message, accepted=accepted)
 
     @app.route("/ddns", method=["GET", "POST"])
     def network_view():

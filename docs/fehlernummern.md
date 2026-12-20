@@ -142,6 +142,14 @@ Für einen Bericht genügen meist Fehlernummer, Version, Schritt, Modus und die 
 | AS-1311 | Speicherjournal fehlt bei vorhandenen Artimes-Mounts. |
 | AS-1312 | Unbekannte oder nicht erlaubte Operation. |
 | AS-1313 | Speicherdienst konnte die Anfrage nicht verarbeiten. Dienstprotokoll prüfen. |
+| AS-1314 | Aktion im Systemmenü ausdrücklich bestätigen. |
+| AS-1315 | Systemverwaltung nicht erreichbar. Artimes-Dienst prüfen. |
+| AS-2401 | Jeden Anschluss genau einmal innerhalb seiner Laufwerksgruppe zuordnen. |
+| AS-2402 | N1-Modell oder freier Intel-SMBus nicht erkannt. |
+| AS-2403 | Unsicherer Pfad für die LED-Konfiguration. |
+| AS-2404 | Systemaktion gesperrt. Wartungszustand und Aktion prüfen. |
+| AS-2405 | Systemauftrag läuft bereits. Status aktualisieren. |
+| AS-2406 | Systemauftrag konnte nicht starten. systemd-Protokoll prüfen. |
 | AS-1401 | Plan erneut prüfen. |
 | AS-1402 | Bestätigung fehlt. |
 | AS-1403 | Ungültige Anzahl Verbünde. |

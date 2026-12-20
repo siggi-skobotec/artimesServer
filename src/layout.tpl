@@ -19,7 +19,7 @@
     <nav class="navigation surface" aria-label="Hauptmenü">
       % links = [('/', 'home', 'Übersicht')]
       % if role == 'admin':
-        % links.extend([('/storage', 'disk', 'Speicher verwalten'), ('/applications', 'cube', 'Anwendungen'), ('/ddns', 'sys', 'DDNS & HTTPS')])
+        % links.extend([('/storage', 'disk', 'Speicher verwalten'), ('/applications', 'cube', 'Anwendungen'), ('/ddns', 'sys', 'DDNS & HTTPS'), ('/system', 'gear', 'System')])
       % end
       % for url,icon,label_text in links:
         <a class="nav-link" title="{{label_text}}" href="{{url}}" {{!'aria-current="page"' if url == active else ''}}>

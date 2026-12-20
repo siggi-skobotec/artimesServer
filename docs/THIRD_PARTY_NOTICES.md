@@ -178,3 +178,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## Funktionsüberwachung
 
 Der Monitor verwendet die bestehende Python-Standardbibliothek und die vorhandenen Systemprogramme. Das mitgelieferte Skript `health.php` läuft im vorhandenen Nextcloud-Image mit dessen PHP-CLI, cURL, PDO MySQL, phpredis und Coreutils. Die SQL-Archivprüfung nutzt zusätzlich `wc` aus den vorhandenen GNU Coreutils. Dieser Stand übernimmt weder diese Binärdateien noch neue Bibliotheken ins Repository. Für Images und Systempakete gelten weiterhin die jeweiligen Lizenzhinweise der Anbieter.
+
+## LincStation N1
+
+Die experimentelle [Laufwerksanzeige](n1-leds.md) verwendet die Linux-Schnittstelle [i2c-dev](https://docs.kernel.org/i2c/dev-interface.html). Technische Referenz für SMBus-Adresse, Kanalbelegung und Mindestabstand der Zugriffe ist [wertarbyte/lncstn-leds](https://codeberg.org/wertarbyte/lncstn-leds) ([GPLv3](https://codeberg.org/wertarbyte/lncstn-leds/src/branch/master/LICENSE)). Artimes enthält eine eigene Python-Implementierung. Das Rust-Programm wird weder installiert noch mitgeliefert.

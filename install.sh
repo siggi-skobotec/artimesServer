@@ -23,7 +23,7 @@ services=(artimes-rctrl.service artimes-web.service)
 files=(
     LICENSE NOTICE docs/THIRD_PARTY_NOTICES.md
     install.sh src/requirements.txt src/deploy.py src/artimesctl
-    src/cli.py src/auth.py src/inventory.py src/daemon.py
+    src/cli.py src/auth.py src/inventory.py src/daemon.py src/n1_leds.py src/system_admin.py src/system.tpl
     src/packages_host.py packages/nextcloud/nextcloud.json src/applications.py
     systemd/artimes-packages.timer systemd/artimes-packages.service
     src/network.py src/network_probe.py src/proxy_config.py src/network.tpl

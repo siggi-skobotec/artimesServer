@@ -23,6 +23,8 @@ import ddns
 from applications import Controller
 from inventory import snapshot
 import linux_storage
+import n1_leds
+import system_admin
 from storage import Manager, StorageError, require
 
 SOCKET = "/run/artimes/status.sock"
@@ -43,6 +45,8 @@ class StorageAPI:
         self.attempts = deque()
         self.lock = Lock()
         self.ddns_lock = Lock()
+        self.system_lock = Lock()
+        self.leds = None
 
     def authenticate(self, password) -> None:
         # A local web UID alone is never permission to destroy data.
@@ -75,6 +79,20 @@ class StorageAPI:
                 raise ValueError()
             return self.monitor.snapshot()
         require(manager is not None, "Speicherjournal nicht lesbar. Keine Speicherfreigabe.", 1306)
+        if operation == "storage.system":
+            action = request.get("action")
+            if action == "status":
+                return dict(**system_admin.status(), leds=self.leds.snapshot())
+            require(action in ("leds", "update", "reboot") and request.get("confirmed") is True,
+                    "Systemaktion bestätigen.", 1314)
+            if uid != 0:
+                self.authenticate(request.get("password"))
+            with self.system_lock:
+                if action == "leds":
+                    self.leds.save(request.get("mode"), request.get("order"))
+                else:
+                    system_admin.launch(action, manager)
+            return {"accepted": True}
         if operation == "storage.ddns":
             action = request.get("action")
             if action in ("lookup", "observation"):
@@ -260,6 +278,9 @@ def main() -> None:
         writer = Thread(target=sampler.persist, daemon=True)
         writer.start()
         Thread(target=api.network.run, daemon=True).start()
+        # No hardware access occurs until an administrator enables the LEDs.
+        api.leds = n1_leds.Controller(server.cache, sampler.stop)
+        api.leds.start()
         if manager:
             try:
                 api.apps = Controller(manager)
