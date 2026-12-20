@@ -128,6 +128,9 @@ class Compose(unittest.TestCase):
         self.assertIn("request_header -Authorization", setup)
         self.assertNotIn("/exapps/", setup)
         public = site("cloud.example.org", ports)
+        self.assertIn('header Strict-Transport-Security "max-age=15552000"', public)
+        self.assertNotIn("Strict-Transport-Security", site("cloud.example.org", ports, "hash"))
+        self.assertNotIn("Strict-Transport-Security", site("cloud.home.arpa", ports))
         for route in (public, site("cloud.example.org", ports, "hash")):
             self.assertLess(route.index("issuer acme"), route.index("issuer internal"))
             self.assertIn("disable_http_challenge", route)
@@ -413,6 +416,68 @@ class Updates(unittest.TestCase):
                         dict(updating=True), dict(operation="stop"), dict(desired=False)):
             with self.subTest(blocked=blocked), patch.dict(pkg.record, blocked):
                 self.assertIsNone(pkg.due(now))
+
+    def test_scope_https_only_for_caddy(self):
+        import re
+        pkg = self.package()
+        with patch.object(pkg, "occ", side_effect=["unset", ""]) as occ:
+            pkg.scope_https()
+            command, key, value = occ.call_args.args
+            self.assertEqual((command, key), ("config:system:set", "overwritecondaddr"))
+            pattern = value.removeprefix("--value=")
+            self.assertRegex("172.30.221.1", pattern)
+            for other in ("172.30.221.3", "172.30.221.10", "172x30x221x1", "1172.30.221.1"):
+                self.assertIsNone(re.search(pattern, other))
+        with patch.object(pkg, "occ", return_value="custom") as occ:
+            pkg.scope_https()
+            occ.assert_called_once_with("config:system:get", "overwritecondaddr", "--default-value=unset")
+
+    def test_defaults_preserve_zero_and_custom_settings(self):
+        from nextcloud import site
+        pkg = self.package()
+        pkg.record.update(domain="cloud.example.org", version="35.0.4")
+        expected = site(pkg.record["domain"], pkg.spec["ports"])
+        with (patch("nextcloud.ROUTE") as route, patch.object(pkg, "publish_locked") as publish,
+              patch.object(pkg, "occ", side_effect=["custom", "0", "AT", "0"]) as occ):
+            route.read_text.return_value = expected
+            pkg.apply_defaults()
+            self.assertEqual(occ.call_count, 4)
+            publish.assert_not_called()
+        with (patch("nextcloud.ROUTE") as route, patch.object(pkg, "publish_locked") as publish,
+              patch.object(pkg, "occ", side_effect=["unset", "", "unset", "", "", "", "-1", ""]) as occ):
+            route.read_text.return_value = "old route"
+            pkg.apply_defaults()
+            publish.assert_called_once_with("ready")
+            for key, kind, value in (("maintenance_window_start", "integer", "0"),
+                                     ("default_phone_region", "string", "DE"),
+                                     ("serverid", "integer", "1")):
+                occ.assert_any_call("config:system:set", key, "--type=" + kind, "--value=" + value)
+
+    def test_expensive_repair_once_per_version_in_local_slot(self):
+        from datetime import datetime
+        from nextcloud import FRONT
+        pkg = self.package()
+        pkg.record.update(front_range=FRONT["ip_range"], version="35.0.4")
+        pkg.record["settings"].update(hour=2, automatic=False)
+        slot = datetime(2026, 1, 1, 2, 5)
+        with (patch("nextcloud.boot_id", return_value="sim"), patch.object(Path, "exists", return_value=True),
+              patch.object(pkg, "health"), patch.object(pkg, "occ") as occ,
+              patch.object(pkg, "containers", return_value=[dict(Service=n, State="running")
+                                                             for n in pkg.spec["services"]])):
+            self.assertEqual(pkg.due(slot), "defaults")
+            pkg.record["defaults_version"] = "35.0.4"
+            self.assertIsNone(pkg.due(slot.replace(hour=13)))
+            self.assertEqual(pkg.due(slot), "repair")
+            pkg.perform("repair", "")
+            occ.assert_called_once_with("maintenance:repair", "--include-expensive", "--no-interaction", timeout=14400)
+            self.assertIsNone(pkg.due(slot.replace(day=2)))
+            pkg.record.update(version="35.0.5", defaults_version="35.0.5")
+            self.assertEqual(pkg.due(slot), "repair")
+            occ.side_effect = StorageError("timeout")
+            with self.assertRaises(StorageError):
+                pkg.perform("repair", "")
+            self.assertTrue(pkg.record["repair_warning"])
+            self.assertIsNone(pkg.due(slot.replace(minute=10)))
 
     def test_calendar_skips_stopped_and_late(self):
         from datetime import datetime

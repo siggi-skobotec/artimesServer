@@ -162,7 +162,11 @@ class Cloud:
             return office("collabora", self.http(identity, base+"/hosting/discovery"),
                           self.http(identity, base+"/hosting/capabilities"), (name,"office"))
         if key == "integration":
-            result = self.call(identity, key, OFFICE=office_url, PUBLIC=public)
+            from nextcloud import STATIC
+            result = self.call(identity, key, OFFICE=office_url, PUBLIC=public,
+                               CALLBACK=internal, OFFICE_IP=STATIC["office"])
+            if result.get("callback") and result.get("internal_http") is False:
+                raise Fault("Nextcloud erzwingt HTTPS für interne Office-Einstellungen. overwritecondaddr prüfen.")
             if not all(result.get(field) is True for field in ("internal","public","enabled")):
                 raise Fault("Office-App oder WOPI-Adressen prüfen.")
             return result

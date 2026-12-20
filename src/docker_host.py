@@ -59,7 +59,7 @@ def docker_operation(args: tuple) -> str:
             action = command[command.index("occ")+1:][:1]
             for name in ("status", "config:system:get", "config:system:set", "config:app:set",
                          "app:list", "app:install", "app:enable", "app:update", "background:cron",
-                         "richdocuments:activate-config", "app_api:daemon:list", "maintenance:mode", "upgrade"):
+                         "richdocuments:activate-config", "app_api:daemon:list", "maintenance:mode", "maintenance:repair", "upgrade"):
                 if action == (name,):
                     return "Nextcloud · occ " + name
         if "mariadb" in command:

@@ -162,6 +162,9 @@
         % if record.get('warning'):
           <p role="alert">{{record['warning']}}</p>
         % end
+        % if record.get('repair_warning') and record.get('operation') != 'repair':
+          <p role="alert">{{record['repair_warning']}}</p>
+        % end
         % if record.get('dump_error'):
           <p role="alert">{{record['dump_error']}}</p>
         % end

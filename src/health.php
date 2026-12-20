@@ -124,9 +124,23 @@ function probe() {
         return ['lastcron'=>$last ? (int)$last : null];
     }
     if ($mode === 'integration') {
-        $app = $db->query("SELECT configkey,configvalue FROM ".$table." WHERE appid='richdocuments' AND configkey IN ('enabled','wopi_url','public_wopi_url')")->fetchAll(PDO::FETCH_KEY_PAIR);
-        return ['enabled'=>($app['enabled'] ?? '')==='yes',
+        // Verify both directions without requesting a document or creating
+        // a WOPI token. Only booleans leave the Nextcloud container.
+        $app = $db->query("SELECT configkey,configvalue FROM ".$table.
+            " WHERE appid='richdocuments' AND configkey IN ".
+            "('enabled','wopi_url','public_wopi_url','wopi_callback_url','wopi_allowlist')"
+        )->fetchAll(PDO::FETCH_KEY_PAIR);
+        $ranges = array_map('trim', explode(',', $app['wopi_allowlist'] ?? ''));
+        $office = getenv('ARTIMES_OFFICE_IP');
+        // Mirror the managed image's reverse-proxy settings. An empty
+        // condition applies HTTPS to every peer, including internal Office.
+        $protocol = getenv('OVERWRITEPROTOCOL') ?: ($cfg['overwriteprotocol'] ?? '');
+        $condition = getenv('OVERWRITECONDADDR') ?: ($cfg['overwritecondaddr'] ?? '');
+        $internalHttp = strtolower($protocol) !== 'https' || preg_match('/'.$condition.'/', $office) === 0;
+        return ['internal_http'=>$internalHttp, 'enabled'=>($app['enabled'] ?? '')==='yes',
                 'internal'=>rtrim($app['wopi_url'] ?? '', '/')===getenv('ARTIMES_OFFICE'),
+                'callback'=>rtrim($app['wopi_callback_url'] ?? '', '/')===getenv('ARTIMES_CALLBACK'),
+                'allowlist'=>in_array($office, $ranges, true) || in_array($office.'/32', $ranges, true),
                 'public'=>rtrim($app['public_wopi_url'] ?? '', '/')===getenv('ARTIMES_PUBLIC')];
     }
     if ($mode === 'db_stats') {

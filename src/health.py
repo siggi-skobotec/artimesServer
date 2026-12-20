@@ -75,6 +75,13 @@ class Observations:
             return
         self.failures[key] = 0
         self.diagnose(key)
+        if key == "integration":
+            # Custom routes or CIDR entries may work. Report deviations from
+            # the managed defaults without claiming a document failed to open.
+            self.diagnose("office_callback", "warning" if metrics.get("callback") is False else None,
+                          "WOPI-Rückrufadresse weicht von http://cloud ab.", key)
+            self.diagnose("office_allowlist", "warning" if metrics.get("allowlist") is False else None,
+                          "Die feste Collabora-IP fehlt als Einzeleintrag in der WOPI-Freigabeliste.", key)
         if key == "cron" and "delayed" in metrics:
             self.diagnose("cron_delay", "warning" if metrics["delayed"] else None,
                           "Kein aktueller Cron-Nachweis seit 15 Minuten.", key)

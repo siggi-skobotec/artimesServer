@@ -56,6 +56,12 @@ class Controller:
         self.running = False
         self.records = json.loads(self.path.read_bytes()) if self.path.exists() else {}
         for record in self.records.values():
+            # These timer tasks have no rollback checkpoint. Keep the saved
+            # repair attempt and allow the normal guarded boot to proceed.
+            if record.get("operation") in ("defaults", "repair"):
+                record.update(operation="", step="", error="[AS-2029] Nextcloud-Wartung unterbrochen.")
+                self.save()
+                continue
             if record.get("operation"):
                 record.update(state="Fehler", error="[AS-2029] Vorgang unterbrochen. Zustand prüfen.",
                               interrupted=record["operation"], operation="")
@@ -327,7 +333,7 @@ class Controller:
                 # The next timer tick may retry a transient boot failure.
                 # Never turn an update or explicit stop into an automatic start.
                 record.update(state="Start ausstehend", interrupted="")
-            elif action in ("dump", "check") or (action == "update" and not record.get("updating")):
+            elif action in ("dump", "check", "defaults", "repair") or (action == "update" and not record.get("updating")):
                 record["state"] = previous
             elif record.get("operation"):
                 # Retrying an initial setup must not turn a normal startup

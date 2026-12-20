@@ -75,6 +75,12 @@ applications/nextcloud/
 
 SYSTEM enthält weiterhin Programm, Dienstkonfiguration, Journal und Verwaltungszustand in `/var/lib/artimes-storage/packages.json`. Diese Datei enthält die Zuordnung zum Paket und gehört zusammen mit Speicherzustand, Domain- und Dienstkonfiguration in die geschützte externe Sicherung. Redis nutzt temporären Speicher. Vor Änderungen werden Besitzerkennung, Pool und Subvolume geprüft. **Entfernen** erhält den Datenbestand. Endgültiges Löschen benötigt Passwort, passende Instanz und `LÖSCHEN nextcloud`. Es gibt keine globale Docker-Bereinigung.
 
+### Collabora meldet einen Socket-Fehler beim Öffnen
+
+Bei `Failed to fetch preset uri[https://cloud/apps/richdocuments/settings/…]` versucht Collabora die Office-Einstellungen über den falschen Port abzurufen. Intern läuft Apache unter `http://cloud`. Artimes setzt die [Nextcloud-Bedingung für den HTTPS-Proxy](https://docs.nextcloud.com/server/latest/admin_manual/configuration_server/reverse_proxy_configuration.html) `overwritecondaddr` auf `^172\.30\.221\.1$`. Damit gilt die HTTPS-Vorgabe für Caddy, während Anfragen von Collabora über HTTP beantwortet werden. Die öffentliche Nextcloud-Adresse bleibt unverändert.
+
+Die Einrichtung setzt die Bedingung vor der Office-Aktivierung. Bestehende Installationen erhalten sie beim ersten erfolgreichen Paketcheck nach dem Update. Eigene Bedingungen bleiben erhalten. Zur Kontrolle ein Dokument öffnen, bearbeiten, speichern und erneut öffnen. Die Statusprüfung vergleicht Rückrufadresse und IP-Freigabe mit den Artimes-Vorgaben. Sie öffnet keine Dokumente.
+
 ### Adressvergabe und Umstellung bestehender Installationen
 
 Im Netz `artimes-nextcloud` (172.30.221.0/24) nutzt das Gateway die Adresse .1, Nextcloud .2 und Office .3. Docker vergibt dynamische Adressen für HaRP und Cron ausschließlich aus 172.30.221.128/25. Damit bleiben die festen Adressen auch bei ausgeschalteten Diensten frei. Nextcloud und Office starten weiterhin zuerst.
@@ -92,6 +98,17 @@ Caddy terminiert HTTPS auf dem Host. Die flüchtige Route liegt in `/run/artimes
 Neue Passwörter für `setup`, MariaDB und Redis haben 24 Zeichen. Sie enthalten Groß- und Kleinbuchstaben, Ziffern und mindestens eines der Zeichen `-`, `.` und `_`. Der Generator lässt leicht verwechselbare Zeichen aus. Der technische HaRP-Schlüssel behält 64 Hexzeichen. Ein Update erhält alle bestehenden Zugangsdaten.
 
 Zufällige technische Passwörter verbleiben in einem privaten Verzeichnis. Einzelne Dateien sind für den jeweiligen Dienst lesbar eingebunden. Der Report enthält nur Einrichtungsinformationen ohne Passwörter. Das Setup-Passwort ist am lokalen Root-Terminal über `artimesctl applications setup` abrufbar. Webzugriffe erfordern Administratorrechte, CSRF-Prüfung und erneute Passwortprüfung. Die Anzeige wird nach 60 Sekunden entfernt. Downloads und Kopien bleiben vertraulich und müssen verschlüsselt aufbewahrt werden. Daten, Dumps und Snapshots auf dem Pool sind nicht automatisch verschlüsselt.
+
+## Nextcloud-Hinweise nach der Installation
+
+Beim ersten erfolgreichen Fünf-Minuten-Check einer neuen oder bereits laufenden Nextcloud-Version ergänzt Artimes fehlende [Systemwerte](https://docs.nextcloud.com/server/latest/admin_manual/configuration_server/config_sample_php_parameters.html). Eigene Werte bleiben erhalten.
+
+- `default_phone_region` ist für Deutschland auf `DE` voreingestellt.
+- `serverid` erhält für den einzigen Webserver die Zahl `1`, wenn die ID fehlt oder auf `-1` steht. Die Instanz-ID bleibt erhalten.
+- `maintenance_window_start` erhält den Wert `0`. Nextcloud plant geeignete tägliche Hintergrundaufgaben zwischen 00 und 04 Uhr UTC ein.
+- Caddy sendet für die fertig eingerichtete öffentliche Nextcloud-Domain `Strict-Transport-Security: max-age=15552000`. Die Regel gilt für 180 Tage. Bei einem späteren Zertifikatsfehler können Browser den Zugriff blockieren. Einrichtung, lokale Domains unter `.home.arpa` oder `.internal` und die Verwaltungsroute setzen diesen Header nicht.
+
+Artimes startet `occ maintenance:repair --include-expensive` einmal je erkannter Nextcloud-Version innerhalb der eingestellten **Wartungsstunde** (Vorgabe 03 Uhr Serverzeit), auch bei ausgeschalteten automatischen Updates. Der Befehl umfasst neben den MIME-Migrationen weitere Reparaturen und kann den gemeinsamen Auftragsplatz lange belegen. Bei verpasster Stunde folgt der nächste Versuch am Folgetag. Bei Abbruch oder Zeitüberschreitung nach dem Start bleibt ein Hinweis im Paket sichtbar. Vor einer manuellen Wiederholung prüfen, ob der PHP-Prozess noch läuft. Artimes wiederholt den Auftrag für diese Version nicht automatisch.
 
 ## Betrieb und Wiederherstellung
 

@@ -201,6 +201,28 @@ class Providers(unittest.TestCase):
             with patch.object(c,"call",return_value={}), self.assertRaises(ValueError):
                 c.check(key,dict(domain="cloud.example.org",owner="test"),{},{"cloud":("test","running")})
 
+    def test_office_checks_the_return_path_without_opening_a_document(self):
+        cloud = probes.Cloud()
+        result = dict(enabled=True, internal=True, public=True, callback=True, allowlist=True)
+        args = ("integration", dict(domain="cloud.example.org", owner="test"), {}, {"cloud":("test","running")})
+        with patch.object(cloud, "call", return_value=result) as call:
+            self.assertEqual(cloud.check(*args), result)
+            self.assertEqual(call.call_args.kwargs["CALLBACK"], "http://cloud")
+            self.assertEqual(call.call_args.kwargs["OFFICE_IP"], "172.30.221.3")
+            call.return_value = dict(result, internal_http=False)
+            with self.assertRaises(probes.Fault) as caught:
+                cloud.check(*args)
+            self.assertIn("overwritecondaddr", caught.exception.message)
+            for key, message in (("callback", "Rückrufadresse"), ("allowlist", "Freigabeliste")):
+                call.return_value = dict(result, **{key:False})
+                cache = health.Observations()
+                cache.observe("integration", cloud.check(*args), 15)
+                event = cache.events["office_"+key]
+                self.assertIn(message, event["message"])
+                self.assertEqual(event["severity"], "warning")
+                cache.observe("integration", result, 15)
+                self.assertFalse(event["active"])
+
     def test_office(self):
         xml = '<wopi-discovery><action urlsrc="https://office/browser/"/></wopi-discovery>'
         caps = '{"productVersion":"test"}'

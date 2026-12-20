@@ -149,6 +149,10 @@ def site(domain: str, ports: dict, password_hash="") -> str:
                       "        }",
                       "        issuer internal",
                       "    }"])
+        # Only the finished public site should establish browser HTTPS policy.
+        # Leave sibling hosts, the wizard and private certificates out of it.
+        if not password_hash:
+            lines.append('    header Strict-Transport-Security "max-age=15552000"')
     if password_hash:
         # Caddy 2.6.2 only knows the original spelling. Newer versions
         # still accept it as an alias. Strip credentials after authentication.
@@ -432,6 +436,17 @@ class Nextcloud(Package):
                                        "Am Server journalctl -u caddy prüfen.") from None
             raise StorageError(failure) from None
 
+    def scope_https(self):
+        """Keep Collabora's internal preset downloads on HTTP."""
+        # Nextcloud generates absolute URLs while answering WOPI requests.
+        # Only Caddy terminates TLS. The Office container talks directly to
+        # Apache on port 80 and cannot fetch https://cloud/... on port 443.
+        # Store the condition via OCC so existing deployments need no rebuild.
+        current = self.occ("config:system:get", "overwritecondaddr", "--default-value=unset")
+        if current in ("unset", ""):
+            condition = "^" + re.escape(FRONT["gateway"]) + "$"
+            self.occ("config:system:set", "overwritecondaddr", "--value=" + condition)
+
     def configure(self):
         self.record["state"] = "Konfiguration läuft"
         self.step("Datenbank und Redis prüfen")
@@ -458,6 +473,7 @@ class Nextcloud(Package):
                 self.occ("config:system:set", "trusted_domains", str(len(domains)), "--value="+value)
                 domains.append(value)
         self.occ("config:system:set", "allow_local_remote_servers", "--type=boolean", "--value=true")
+        self.scope_https()
         self.occ("richdocuments:activate-config", "--wopi-url=http://office:9980",
                  "--callback-url=http://cloud")
         for key, value in (("public_wopi_url", self.record["url"]), ("wopi_allowlist", NETWORK+"3")):
@@ -546,7 +562,7 @@ class Nextcloud(Package):
             check(r.get("interrupted"), "[AS-2087] Kein unterbrochener Auftrag zur Wiederherstellung.")
         elif action == "install":
             check(not r.get("installed"), "[AS-2069] Bereits installiert.")
-        elif action in ("dump", "check", "update"):
+        elif action in ("dump", "check", "update", "defaults", "repair"):
             check(r.get("desired") and r.get("configured") and r["state"] == READY,
                   "[AS-2070] Paket ist nicht betriebsbereit.")
         elif action in ("start", "restart", "stop", "monitor"):
@@ -606,13 +622,60 @@ class Nextcloud(Package):
             if r["state"] != current:
                 r["state"] = current
                 self.save()
+
+            # Use a freshly verified version. Scheduled exports and updates
+            # retain priority at the top of the hour.
+            version = r.get("version")
+            if current == READY and version:
+                if r.get("defaults_version") != version:
+                    return "defaults"
+                if now.hour == cfg["hour"] and r.get("repair_attempt") != version:
+                    return "repair"
         return None
+
+    def apply_defaults(self):
+        """Upgrade existing installations without overwriting local choices."""
+        self.step("Nextcloud · HTTPS auf den Caddy-Proxy begrenzen")
+        self.scope_https()
+        self.step("Nextcloud · Wartungsfenster, Telefonregion und Server-ID prüfen")
+        # Nextcloud uses UTC for its four-hour cron window. Artimes has one
+        # PHP web server. Its stable numeric ID is unrelated to instanceid.
+        for key, kind, value in (("maintenance_window_start", "integer", "0"),
+                                 ("default_phone_region", "string", "DE"),
+                                 ("serverid", "integer", "1")):
+            current = self.occ("config:system:get", key, "--default-value=unset")
+            if current in ("unset", "") or (key == "serverid" and current == "-1"):
+                self.occ("config:system:set", key, "--type=" + kind, "--value=" + value)
+
+        # A running installation can still have the previous Caddy route
+        # after an Artimes update. Reapply it before recording success.
+        with proxy_config.LOCK:
+            expected = site(self.record["domain"], self.spec["ports"])
+            if ROUTE.read_text(encoding="utf-8") != expected:
+                self.publish_locked("ready")
+        self.record["defaults_version"] = self.record["version"]
+
+    def repair_mimetypes(self):
+        """Run the full expensive OCC repair once per Nextcloud release."""
+        r = self.record
+        # A lost Docker client does not prove that PHP stopped. Persist the
+        # attempt before exec and never start another copy on the next tick.
+        r["repair_attempt"] = r["version"]
+        r["repair_warning"] = "Abschluss der Nextcloud-Reparatur unbestätigt. Protokoll und MIME-Migrationen prüfen."
+        self.step("Nextcloud · Aufwendige Reparaturen einschließlich MIME-Migrationen")
+        self.occ("maintenance:repair", "--include-expensive", "--no-interaction", timeout=14400)
+        r.pop("repair_warning", None)
+        self.step("Nextcloud · Reparaturen abgeschlossen")
 
     def perform(self, action, domain):
         import checkpoints
         r = self.record
         if action == "install":
             self.install(domain)
+        elif action == "defaults":
+            self.apply_defaults()
+        elif action == "repair":
+            self.repair_mimetypes()
         elif action == "monitor":
             self.configure()
         elif action in ("start", "restart"):
