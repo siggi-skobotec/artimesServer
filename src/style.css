@@ -85,6 +85,17 @@ svg {display:block}
   box-shadow:0 4px 14px var(--shadow);
 }
 
+/* The system actions share a row, but each needs its own panel.
+   Keep the confirmation controls aligned below descriptions of varying length. */
+.system-actions > section {
+  display:flex;
+  flex-direction:column;
+  gap:.7rem;
+  padding:var(--inset);
+  overflow-wrap:anywhere;
+}
+.system-actions > section > :last-child {margin-top:auto}
+
 /* Split the space beside the main column evenly around the menu. */
 .navigation {
   position:fixed;

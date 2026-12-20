@@ -552,6 +552,9 @@ class Browser(unittest.TestCase):
         self.storage.return_value = dict(revision="a"*40, job={}, busy=False,
             leds=dict(supported=True, order=order, mode="disabled", error=""))
         self.assertEqual(self.call("/system"), 200)
+        # Only the outer layout may reserve space for the navigation.
+        self.assertEqual(self.body.count('class="stack"'), 1)
+        self.assertEqual(self.body.count('<section class="surface">'), 2)
         self.assertIn("Alle sechs", self.body)
         self.assertIn("Update starten", self.body)
         self.assertIn("Server neu starten", self.body)

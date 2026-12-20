@@ -14,13 +14,13 @@
   % end
   % if leds['supported'] or leds['error']:
     <section>
-      <div class="line"><h2>LincStation N1 · Laufwerksanzeigen</h2><strong>{{modes[leds['mode']]}}</strong></div>
+      <div class="panel-head"><h2>LincStation N1 · Laufwerksanzeigen</h2><strong>{{modes[leds['mode']]}}</strong></div>
       % if leds['error']:
         <p role="alert">{{leds['error']}}</p>
       % end
       % if leds['supported']:
         <p>Belegte Plätze leuchten weiß. Bei einer Warnung oder einem Ausfall blinkt die betroffene LED zweimal pro Sekunde. Leere Plätze bleiben dunkel.</p>
-        <form method="post" action="/system" class="stack">
+        <form method="post" action="/system">
           <input type="hidden" name="csrf" value="{{csrf}}">
           <input type="hidden" name="action" value="leds">
           <label>Anzeige
@@ -54,9 +54,9 @@
   % if data['job']:
     <section><h2>Letzter Systemauftrag</h2><p>{{data['job']['stage']}}</p><small>{{data['job']['time']}}</small></section>
   % end
-  <div class="grid">
+  <div class="grid system-actions">
     % for action,title,description,button in [('update','ArtimesServer aktualisieren','Aktuellen Stand von GitHub (main) abrufen und mit install.sh --update installieren. Die Verwaltung kann kurz ausfallen.','Update starten'),('reboot','Server neu starten','Alle Verbindungen werden getrennt. Speichern Sie offene Dokumente vor dem Neustart.','Server neu starten')]:
-      <section>
+      <section class="surface">
         <h2>{{title}}</h2>
         % if action == 'update':
           <small>Installierte Version · {{data['revision'][:12]}}</small>
@@ -67,7 +67,7 @@
         % else:
           <details>
             <summary>{{button}}</summary>
-            <form method="post" action="/system" class="stack">
+            <form method="post" action="/system">
               <input type="hidden" name="csrf" value="{{csrf}}">
               <input type="hidden" name="action" value="{{action}}">
               <label>ArtimesServer-Adminpasswort<input type="password" name="password" autocomplete="current-password" maxlength="256" required></label>
