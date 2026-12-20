@@ -17,6 +17,10 @@ from https_config import valid_name
 from packages_host import Package, DOCKER, resolve_images, timestamp, write
 from storage import StorageError, atomic
 
+# MariaDB accepts binary units on the command line and bytes in SET GLOBAL.
+REDO_MIB = 256
+REDO_OPTION = f"--innodb-log-file-size={REDO_MIB}M"
+
 PENDING = "Erstinstallation ausstehend"
 READY = "Betriebsbereit"
 NETWORK = "172.30.221."
@@ -94,7 +98,7 @@ def compose_config(spec: dict, state: Path, images: dict, domain: str) -> dict:
                          MARIADB_ROOT_PASSWORD_FILE="/run/secrets/root",
                          MARIADB_PASSWORD_FILE="/run/secrets/mysql"),
         command=["--transaction-isolation=READ-COMMITTED", "--binlog-format=ROW",
-                 "--innodb-buffer-pool-size=512M", "--max-connections=100"],
+                 "--innodb-buffer-pool-size=512M", "--max-connections=100", REDO_OPTION],
         healthcheck=probe("healthcheck.sh", "--connect", "--innodb_initialized"))
     services["redis"] = service("redis", ["backend"], [secret("redis.conf"), secret("redis")],
         command=["redis-server", "/run/secrets/redis.conf"], tmpfs=["/data"],
@@ -233,7 +237,15 @@ class Nextcloud(Package):
             check(service.get("labels", {}).get("artimes.owner") == self.record["owner"], NETWORK_ERROR)
         for name, address in STATIC.items():
             check(services[name]["networks"]["front"]["ipv4_address"] == address, NETWORK_ERROR)
-        if front["ipam"] == target and legacy is None:
+        # Older deployments have no redo log option. Add it before the
+        # next managed database start, using the same validated Compose
+        # candidate as the bridge migration. Respect explicit local options.
+        command = services["db"]["command"]
+        has_size = any(arg.replace("_", "-").split("=")[0] == "--innodb-log-file-size"
+                       for arg in command)
+        if not has_size:
+            command.append(REDO_OPTION)
+        if front["ipam"] == target and legacy is None and has_size:
             return
 
         front["ipam"] = target
@@ -627,11 +639,34 @@ class Nextcloud(Package):
             # retain priority at the top of the hour.
             version = r.get("version")
             if current == READY and version:
-                if r.get("defaults_version") != version:
+                # Include the policy revision so a running site also receives
+                # new defaults when its Nextcloud version stays unchanged.
+                if r.get("defaults_version") != version or r.get("redo_policy_mib") != REDO_MIB:
                     return "defaults"
                 if now.hour == cfg["hour"] and r.get("repair_attempt") != version:
                     return "repair"
         return None
+
+    def tune_redo_log(self):
+        """Resize small redo logs online without stopping active clients."""
+        self.step("MariaDB · Größe des InnoDB-Redo-Logs prüfen")
+        # Use the existing private client file. No password reaches argv.
+        client = ("exec", "-T", "db", "mariadb", "--defaults-extra-file=/run/secrets/client.cnf",
+                  "--batch", "--skip-column-names", "--execute")
+        query = "SELECT @@GLOBAL.innodb_log_file_size"
+        current = self.compose(*client, query)
+        target = REDO_MIB * 1024 * 1024
+        error = "[AS-2106] InnoDB-Redo-Log nicht bestätigt. Größe und freien Platz im Docker-Pool prüfen."
+        check(current.isdecimal(), error)
+        if int(current) >= 128 * 1024 * 1024:
+            return
+
+        # MariaDB 11.4 supports dynamic resizing. Leave room for a temporary
+        # replacement file and never delete or edit ib_logfile0 ourselves.
+        self.guard(GIB + target)
+        self.step(f"MariaDB · InnoDB-Redo-Log auf {REDO_MIB} MiB vergrößern")
+        self.compose(*client, f"SET GLOBAL innodb_log_file_size = {target}", timeout=300)
+        check(self.compose(*client, query) == str(target), error)
 
     def apply_defaults(self):
         """Upgrade existing installations without overwriting local choices."""
@@ -653,7 +688,8 @@ class Nextcloud(Package):
             expected = site(self.record["domain"], self.spec["ports"])
             if ROUTE.read_text(encoding="utf-8") != expected:
                 self.publish_locked("ready")
-        self.record["defaults_version"] = self.record["version"]
+        self.tune_redo_log()
+        self.record.update(defaults_version=self.record["version"], redo_policy_mib=REDO_MIB)
 
     def repair_mimetypes(self):
         """Run the full expensive OCC repair once per Nextcloud release."""

@@ -75,6 +75,12 @@ applications/nextcloud/
 
 SYSTEM enthält weiterhin Programm, Dienstkonfiguration, Journal und Verwaltungszustand in `/var/lib/artimes-storage/packages.json`. Diese Datei enthält die Zuordnung zum Paket und gehört zusammen mit Speicherzustand, Domain- und Dienstkonfiguration in die geschützte externe Sicherung. Redis nutzt temporären Speicher. Vor Änderungen werden Besitzerkennung, Pool und Subvolume geprüft. **Entfernen** erhält den Datenbestand. Endgültiges Löschen benötigt Passwort, passende Instanz und `LÖSCHEN nextcloud`. Es gibt keine globale Docker-Bereinigung.
 
+### MariaDB und InnoDB-Redo-Log
+
+Artimes startet MariaDB mit `--innodb-log-file-size=256M` (268.435.456 Byte). Bei laufenden Installationen überprüft der erste erfolgreiche Fünf-Minuten-Check nach dem Update die aktive Größe. Unter 128 MiB vergrößert Artimes das Log auf 256 MiB und liest den Wert erneut aus. [MariaDB 11.4 unterstützt diese Änderung im Betrieb](https://mariadb.com/docs/server/server-usage/storage-engines/innodb/innodb-system-variables#innodb_log_file_size). Für den Wechsel von 96 auf 256 MiB werden dauerhaft 160 MiB zusätzlicher Speicherplatz benötigt.
+
+Beim nächsten verwalteten Start ergänzt Artimes die fehlende Option in älteren Compose-Dateien. Eine explizite Größenangabe bleibt dabei erhalten. InnoDB verwaltet seine Logdateien selbst.
+
 ### Collabora meldet einen Socket-Fehler beim Öffnen
 
 Bei `Failed to fetch preset uri[https://cloud/apps/richdocuments/settings/…]` versucht Collabora die Office-Einstellungen über den falschen Port abzurufen. Intern läuft Apache unter `http://cloud`. Artimes setzt die [Nextcloud-Bedingung für den HTTPS-Proxy](https://docs.nextcloud.com/server/latest/admin_manual/configuration_server/reverse_proxy_configuration.html) `overwritecondaddr` auf `^172\.30\.221\.1$`. Damit gilt die HTTPS-Vorgabe für Caddy, während Anfragen von Collabora über HTTP beantwortet werden. Die öffentliche Nextcloud-Adresse bleibt unverändert.

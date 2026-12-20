@@ -319,6 +319,23 @@ class FrontNetwork(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), original)
         self.compose.assert_not_called()
 
+    def test_redo_option_migrates_once_without_stopping_services(self):
+        from packages_host import write
+        command = self.cfg["services"]["db"]["command"]
+        self.assertIn("--innodb-log-file-size=256M", command)
+        command.remove("--innodb-log-file-size=256M")
+        write(self.path, self.cfg)
+        self.pkg.prepare_network()
+        self.pkg.prepare_network()
+        saved = json.loads(self.path.read_bytes())["services"]["db"]["command"]
+        self.assertEqual(saved, command + ["--innodb-log-file-size=256M"])
+        self.compose.assert_not_called()
+        self.publish.assert_not_called()
+        command.append("--innodb_log_file_size=512M")
+        write(self.path, self.cfg)
+        self.pkg.prepare_network()
+        self.assertEqual(json.loads(self.path.read_bytes()), self.cfg)
+
     def test_valid_plan_retains_running_network(self):
         self.pkg.prepare_network()
         self.publish.assert_not_called()
@@ -432,10 +449,29 @@ class Updates(unittest.TestCase):
             pkg.scope_https()
             occ.assert_called_once_with("config:system:get", "overwritecondaddr", "--default-value=unset")
 
+    def test_online_redo_resize_and_readback(self):
+        pkg = self.package()
+        with (patch.object(pkg, "guard") as guard,
+              patch.object(pkg, "compose", side_effect=["100663296", "", "268435456"]) as db):
+            pkg.tune_redo_log()
+            guard.assert_called_once()
+            self.assertEqual([call.args[-1] for call in db.call_args_list], [
+                "SELECT @@GLOBAL.innodb_log_file_size", "SET GLOBAL innodb_log_file_size = 268435456",
+                "SELECT @@GLOBAL.innodb_log_file_size"])
+        for size in ("134217728", "268435456", "536870912"):
+            with patch.object(pkg, "compose", return_value=size) as db:
+                pkg.tune_redo_log()
+                self.assertEqual(db.call_count, 1)
+        for replies in (["invalid"], ["100663296", "", "100663296"]):
+            with (patch.object(pkg, "guard"), patch.object(pkg, "compose", side_effect=replies),
+                  self.assertRaisesRegex(StorageError, "AS-2106")):
+                pkg.tune_redo_log()
+
     def test_defaults_preserve_zero_and_custom_settings(self):
         from nextcloud import site
         pkg = self.package()
         pkg.record.update(domain="cloud.example.org", version="35.0.4")
+        self.enterContext(patch.object(pkg, "compose", return_value="268435456"))
         expected = site(pkg.record["domain"], pkg.spec["ports"])
         with (patch("nextcloud.ROUTE") as route, patch.object(pkg, "publish_locked") as publish,
               patch.object(pkg, "occ", side_effect=["custom", "0", "AT", "0"]) as occ):
@@ -466,6 +502,8 @@ class Updates(unittest.TestCase):
                                                              for n in pkg.spec["services"]])):
             self.assertEqual(pkg.due(slot), "defaults")
             pkg.record["defaults_version"] = "35.0.4"
+            self.assertEqual(pkg.due(slot), "defaults")
+            pkg.record["redo_policy_mib"] = 256
             self.assertIsNone(pkg.due(slot.replace(hour=13)))
             self.assertEqual(pkg.due(slot), "repair")
             pkg.perform("repair", "")

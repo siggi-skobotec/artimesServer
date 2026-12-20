@@ -63,6 +63,8 @@ def docker_operation(args: tuple) -> str:
                 if action == (name,):
                     return "Nextcloud · occ " + name
         if "mariadb" in command:
+            if any("innodb_log_file_size" in arg for arg in command):
+                return "MariaDB · InnoDB-Redo-Log konfigurieren"
             return "MariaDB für Sicherung prüfen"
         if "sh" in command:
             return "HaRP bei Nextcloud registrieren"
