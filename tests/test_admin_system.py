@@ -18,6 +18,39 @@ from storage import StorageError
 
 
 class SystemActions(unittest.TestCase):
+    def test_concurrent_refreshes_share_two_minute_window(self):
+        from concurrent.futures import ThreadPoolExecutor
+        check = admin.UpdateCheck()
+        with (patch.object(admin.time, "monotonic", return_value=20) as clock,
+              patch.object(check, "remote_revision", return_value="a"*40) as lookup):
+            with ThreadPoolExecutor(max_workers=8) as workers:
+                results = list(workers.map(lambda _: check.get(), range(16)))
+            self.assertTrue(all(result == results[0] for result in results))
+            clock.return_value = 139.99
+            self.assertEqual(check.get()["remote"], "a"*40)
+            lookup.assert_called_once()
+            clock.return_value = 140
+            lookup.return_value = "b"*40
+            self.assertEqual(check.get()["remote"], "b"*40)
+            self.assertEqual(lookup.call_count, 2)
+
+    def test_github_errors_are_cached_and_only_main_is_accepted(self):
+        check = admin.UpdateCheck()
+        with (patch.object(admin.time, "monotonic", return_value=0) as clock,
+              patch.object(admin.subprocess, "run") as run):
+            run.side_effect = admin.subprocess.TimeoutExpired("git", 10)
+            self.assertIsNone(check.get()["remote"])
+            self.assertIsNone(check.get()["remote"])
+            run.assert_called_once()
+            run.side_effect = None
+            clock.return_value = 120
+            run.return_value.stdout = "a"*40 + "\trefs/heads/other\n"
+            self.assertIsNone(check.get()["remote"])
+            clock.return_value = 240
+            run.return_value.stdout = "b"*40 + "\trefs/heads/main\n"
+            self.assertEqual(check.get()["remote"], "b"*40)
+            self.assertEqual(run.call_args.args[0][-2:], [admin.REMOTE, "refs/heads/main"])
+
     def test_password_confirmation_and_action_whitelist(self):
         api = daemon.StorageAPI(Mock())
         api.authenticate = Mock(side_effect=StorageError("denied"))
@@ -74,4 +107,9 @@ class SystemActions(unittest.TestCase):
             write.assert_not_called()
             controller.save("off",n1_leds.PORTS)
             self.assertEqual(json.loads(write.call_args.args[1])["mode"],"off")
-            activate.assert_called_once_with(n1_leds.PORTS, "off")
+            activate.assert_called_once_with(n1_leds.PORTS, "off", "backup")
+            controller.snapshot.return_value["choices"] = {"a"*64: {}}
+            with self.assertRaisesRegex(StorageError, "2407"):
+                controller.save("auto", n1_leds.PORTS, "b"*64)
+            controller.save("auto", n1_leds.PORTS, "a"*64)
+            self.assertEqual(json.loads(write.call_args.args[1])["usb"], "a"*64)

@@ -150,6 +150,7 @@ Für einen Bericht genügen meist Fehlernummer, Version, Schritt, Modus und die 
 | AS-2404 | Systemaktion gesperrt. Wartungszustand und Aktion prüfen. |
 | AS-2405 | Systemauftrag läuft bereits. Status aktualisieren. |
 | AS-2406 | Systemauftrag konnte nicht starten. systemd-Protokoll prüfen. |
+| AS-2407 | USB-Laufwerk fehlt oder ist nicht eindeutig. Status aktualisieren und Zuordnung prüfen. |
 | AS-1401 | Plan erneut prüfen. |
 | AS-1402 | Bestätigung fehlt. |
 | AS-1403 | Ungültige Anzahl Verbünde. |

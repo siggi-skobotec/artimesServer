@@ -348,7 +348,7 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
                     raise HTTPError(400)
                 storage_call("system", action=action, password=request.forms.getunicode("password", ""),
                              confirmed=request.forms.get("confirm") == "yes", mode=request.forms.get("mode"),
-                             order=[request.forms.get("slot" + str(i)) for i in range(6)])
+                             usb=request.forms.get("usb"), order=[request.forms.get("slot" + str(i)) for i in range(6)])
                 redirect("/system?accepted=" + action, 303)
             data = storage_call("system", action="status")
         except StorageError as problem:
@@ -356,7 +356,7 @@ def create_app(port: int, fetch=status, *, names=("127.0.0.1", "localhost"),
         except (OSError, ValueError, KeyError):
             message = "[AS-1315] Systemverwaltung nicht erreichbar. Dienst prüfen."
         return system_page.render(assets=assets, csrf=entry["csrf"], data=data,
-                                  message=message, accepted=accepted)
+                                  message=message, accepted=accepted, size=size)
 
     @app.route("/ddns", method=["GET", "POST"])
     def network_view():

@@ -1,6 +1,6 @@
 # LincStation N1 · Laufwerksanzeigen
 
-**Experimentell und standardmäßig deaktiviert.** Der Installer liefert das Modul mit und legt keine Freigabedatei an. Ohne diese Datei öffnet Artimes keinen I²C-Bus. Die Hardware ist bislang nur über die Linux-Geräteinformationen identifiziert. Die LED-Zuordnung und das Blinksignal wurden ausschließlich simuliert.
+**Experimentell und standardmäßig deaktiviert.** Der Installer liefert das Modul mit und legt keine Freigabedatei an. Ohne diese Datei öffnet Artimes keinen I²C-Bus. Der Betreiber hat die Funktion der sechs Laufwerksanzeigen am Testgerät bestätigt. Der zusätzliche USB-Kanal wurde bislang nur simuliert.
 
 ## Vor der Freigabe
 
@@ -13,13 +13,19 @@ Artimes prüft Hersteller, Produkt, Board, bestätigte BIOS-Version und den Inte
 | SATA 1 und 2 | Intel AHCI `00:17.0`, ata1 und ata2 |
 | M.2 1 bis 4 | PCIe-Root-Ports `00:1c.4` bis `00:1c.7` |
 
-Die gemeldete Bestückung M.2 1 und 3 passt zu den erkannten Ports .4 und .6. Die Reihenfolge innerhalb dieses Paars und die leeren Anschlüsse sind noch zu bestätigen. Linux-Gerätenummern, USB-Laufwerke, eMMC und manuelles Ausblenden im Browser beeinflussen die Zuordnung nicht.
+Die gemeldete Bestückung M.2 1 und 3 passt zu den erkannten Ports .4 und .6. Linux-Gerätenummern, USB-Laufwerke, eMMC und manuelles Ausblenden im Browser beeinflussen die Zuordnung nicht.
 
 ## Einrichtung unter System
 
 Als Administrator **System → LincStation N1 → Laufwerksanzeigen** öffnen. Unter **Steckplätze zuordnen** die Reihenfolge prüfen. Erst nach der Hardwareprüfung bestätigen und das ArtimesServer-Adminpasswort eingeben. Die Auswahl wird sofort übernommen und bei weiteren Starts geladen.
 
-**Automatisch** verwendet die Laufwerkszustände. **Alle sechs Laufwerks-LEDs ausschalten** setzt die sechs Anzeigen dauerhaft auf dunkel, auch bei Warnungen. Stromversorgung, Netzwerk und Lichtleiste bleiben unverändert. Nach dem Speichern den Status aktualisieren, um mögliche Busfehler zu sehen.
+**Automatisch** verwendet die Laufwerkszustände. **Alle gesteuerten Laufwerks-LEDs ausschalten** schaltet auch eine zugeordnete USB-Anzeige aus. Betriebsanzeige und Lichtleiste bleiben unverändert. Nach dem Speichern den Status aktualisieren, um mögliche Busfehler zu sehen.
+
+### Front-LED `<..>` für USB
+
+Bei bereits aktiver LED-Steuerung übernimmt die siebte Frontanzeige nach dem Update automatisch das einzige USB-Laufwerk in einem BACKUP-Pool. Bei keinem oder mehreren passenden Poolmitgliedern bleibt sie dunkel. Unter **System** lässt sich stattdessen ein bestimmtes USB-Laufwerk oder **Ausschalten** wählen. Die Liste enthält eindeutig identifizierbare USB-Datenträger außer Systemlaufwerken. Größe und Modell helfen bei der Auswahl. Die Zuordnung bleibt bei einer Änderung des Linux-Gerätenamens erhalten.
+
+Im Automatikmodus leuchtet die LED weiß. Sie blinkt mit 2 Hz, wenn das gewählte Laufwerk fehlt, die Zuordnung mehrdeutig wird oder SMART einen Fehler oder eine Warnung meldet. Bei fehlender SMART-Unterstützung zeigt Dauerlicht nur die Anwesenheit an. Die Netzwerkschnittstelle bleibt unverändert.
 
 ## Lokale Konfiguration
 
@@ -29,6 +35,7 @@ Beispiel für `/etc/artimes/n1-leds.json` im Besitz von root, Modus 0600. Die Li
 {
   "enabled": false,
   "mode": "auto",
+  "usb": "backup",
   "confirmed_bios": "LincStation_N1_A7FD1BED_202507301518",
   "led_order": ["sata1", "sata2", "m2_1", "m2_2", "m2_3", "m2_4"]
 }

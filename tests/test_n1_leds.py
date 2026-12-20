@@ -33,9 +33,9 @@ class Indicators(unittest.TestCase):
 
         states = dict.fromkeys(ORDER, False)
         leds.display(send, ORDER, states, previous, True)
-        self.assertEqual([r for r, m in trace if m == 0], [0x52,0x54,0x58,0x5a,0x5c,0x5e])
+        self.assertEqual([r for r, m in trace if m == 0], [0x52,0x54,0x58,0x5a,0x5c,0x5e,0x56])
         self.assertEqual([m for r, m in trace if r == 0xa0], [4,16])
-        self.assertEqual([m for r, m in trace if r == 0xb0], [8,32])
+        self.assertEqual([m for r, m in trace if r == 0xb0], [8,32,128,64])
         self.assertEqual([m for r, m in trace if r == 0xa1], [1,4,16,64])
         trace.clear()
         leds.display(send, ORDER, states, previous, False)
@@ -51,6 +51,39 @@ class Indicators(unittest.TestCase):
         for phase in (False, True, False, True):
             leds.display(send, ORDER, states, previous, phase)
         self.assertEqual([c.args for c in send.call_args_list], [(0xb1,16),(0xa1,16)] * 2)
+
+    def test_usb_selection_survives_device_renumbering(self):
+        drive = dict(kname="sda", connection="USB", identity="backup", size=2**41)
+        stick = dict(kname="sdb", connection="USB", identity="flash", size=2**32)
+        key = leds.display_key(drive)
+        disks = [dict(stick, kname="sda"), dict(drive, kname="sdb")]
+        self.assertEqual(leds.usb_drives(disks)[key]["kname"], "sdb")
+        self.assertNotIn(key, leds.usb_drives([drive, drive]))
+        for changes in (dict(system=True), dict(connection="SATA"), dict(identity=None)):
+            self.assertFalse(leds.usb_drives([dict(drive, **changes)]))
+
+    def test_backup_assignment_ignores_flash_and_tracks_removal(self):
+        drive = dict(identity="backup", size=2**41, connection="USB", health={"state":"HEALTHY"})
+        stick = dict(drive, identity="flash", size=2**32)
+        pools = [dict(flags=["BACKUP"], members=[drive.copy()])]
+        self.assertFalse(leds.backup_state(pools, leds.usb_drives([drive, stick])))
+        self.assertTrue(leds.backup_state(pools, leds.usb_drives([stick])))
+        drive["health"]["state"] = "FAILED"
+        self.assertTrue(leds.backup_state(pools, leds.usb_drives([drive])))
+        self.assertIsNone(leds.backup_state([], {}))
+        self.assertIsNone(leds.backup_state(pools * 2, {}))
+
+    def test_seventh_channel_and_white_blink(self):
+        send = Mock()
+        previous = dict.fromkeys(ORDER, False)
+        leds.display(send, ORDER, {"usb":False}, previous, False)
+        self.assertEqual([c.args for c in send.call_args_list], [(0x56,0), (0xb0,128), (0xa0,64)])
+        send.reset_mock()
+        for phase in (False, True, False, True):
+            leds.display(send, ORDER, {"usb":True}, previous, phase)
+        self.assertEqual([c.args for c in send.call_args_list], [(0xb0,64),(0xa0,64)] * 2)
+        leds.display(send, ORDER, {}, previous, True)
+        send.assert_called_with(0xb0,64)
 
     def test_no_access_without_confirmation(self):
         with patch.object(leds, "configuration", return_value=None), patch.object(leds, "adapter") as bus:

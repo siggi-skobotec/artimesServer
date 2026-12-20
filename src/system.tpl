@@ -26,9 +26,24 @@
           <label>Anzeige
             <select name="mode">
               <option value="auto" {{'selected' if leds['mode']=='auto' else ''}}>Automatisch nach Laufwerkszustand</option>
-              <option value="off" {{'selected' if leds['mode']=='off' else ''}}>Alle sechs Laufwerks-LEDs ausschalten</option>
+              <option value="off" {{'selected' if leds['mode']=='off' else ''}}>Alle gesteuerten Laufwerks-LEDs ausschalten</option>
             </select>
           </label>
+          % usb = leds.get('usb', 'backup')
+          % choices = leds.get('choices', {})
+          <label>Front-LED &lt;..&gt; · USB-Laufwerk
+            <select name="usb">
+              <option value="backup" {{'selected' if usb=='backup' else ''}}>Automatisch · USB-Laufwerk im BACKUP-Pool</option>
+              % if usb not in ('backup', 'off') and usb not in choices:
+                <option value="{{usb}}" selected>Zugeordnetes USB-Laufwerk fehlt</option>
+              % end
+              <option value="off" {{'selected' if usb=='off' else ''}}>Ausschalten</option>
+              % for key,disk in choices.items():
+                <option value="{{key}}" {{'selected' if key==usb else ''}}>{{disk['caption']}} · {{size(disk['size'])}} · /dev/{{disk['name']}}</option>
+              % end
+            </select>
+          </label>
+          <small>Bei mehreren USB-Backup-Laufwerken bitte eines auswählen. Fehlt das zugeordnete Laufwerk, blinkt die LED zweimal pro Sekunde.</small>
           <details>
             <summary>Steckplätze zuordnen</summary>
             <div class="grid">
@@ -43,7 +58,7 @@
               % end
             </div>
           </details>
-          <small>Experimentelle SMBus-Steuerung. Bei abweichender Hardware sind Schäden möglich. Netzwerk, Betriebsanzeige und Lichtleiste bleiben unverändert.</small>
+          <small>Experimentelle SMBus-Steuerung. Bei abweichender Hardware sind Schäden möglich. Betriebsanzeige und Lichtleiste bleiben unverändert.</small>
           <label><input type="checkbox" name="confirm" value="yes" required>Controller und Steckplatzzuordnung geprüft</label>
           <label>ArtimesServer-Adminpasswort<input type="password" name="password" autocomplete="current-password" maxlength="256" required></label>
           <button>LED-Einstellungen übernehmen</button>
@@ -59,7 +74,28 @@
       <section class="surface">
         <h2>{{title}}</h2>
         % if action == 'update':
-          <small>Installierte Version · {{data['revision'][:12]}}</small>
+          % check = data.get('check')
+          % if check:
+            % if not check['remote']:
+              <strong class="WARNING">GitHub-Prüfung fehlgeschlagen</strong>
+            % elif data['revision'] == 'lokal':
+              <strong>Lokale Version ohne Git-Kennung</strong>
+            % elif check['remote'] == data['revision']:
+              <strong class="HEALTHY">ArtimesServer ist aktuell</strong>
+            % else:
+              <strong class="WARNING">Andere Version auf GitHub verfügbar</strong>
+            % end
+          % end
+          <dl>
+            <div><dt>Installiert</dt><dd>{{data['revision'][:12]}}</dd></div>
+            % if check:
+              <div><dt>GitHub · main</dt><dd>{{(check['remote'] or '–')[:12]}}</dd></div>
+              <div><dt>Zuletzt geprüft</dt><dd><time>{{check['checked']}}</time></dd></div>
+            % end
+          </dl>
+          % if check:
+            <small>Beim Öffnen und Aktualisieren dieser Seite wird GitHub höchstens alle zwei Minuten abgefragt.</small>
+          % end
         % end
         <p>{{description}}</p>
         % if data['busy']:

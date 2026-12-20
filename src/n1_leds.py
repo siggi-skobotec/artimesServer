@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import stat
 from threading import Event, Lock, Thread
+from inventory import display_key, disk_caption
 from storage import StorageError, atomic
 import time
 
@@ -43,7 +44,10 @@ def configuration(path=CONFIG):
     mode = data.get("mode", "auto")
     if mode not in ("auto", "off"):
         raise ValueError("Invalid LED mode")
-    return ports, mode
+    usb = data.get("usb", "backup")
+    if usb not in ("backup", "off") and not re.fullmatch("[0-9a-f]{64}", usb):
+        raise ValueError("Invalid USB key")
+    return ports, mode, usb
 
 
 def adapter():
@@ -71,11 +75,40 @@ def port(path):
     return None
 
 
-def read_states(cache):
+def usb_drives(disks):
+    """Offer only unique, stable USB identities. Never fall back to sdX."""
+    candidates = {}
+    for disk in disks:
+        if disk.get("connection") != "USB" or disk.get("system") or not disk.get("identity"):
+            continue
+        key = display_key(disk)
+        if key in candidates:
+            candidates[key] = None
+        else:
+            candidates[key] = disk
+    return {key: disk for key, disk in candidates.items() if disk}
+
+
+def backup_state(pools, drives):
+    """Follow a single managed USB backup member, even if it is unplugged."""
+    members = [member for pool in pools if "BACKUP" in pool["flags"]
+               for member in pool["members"]
+               if member.get("connection") == "USB" or "/usb" in member.get("bus", "")]
+    if len(members) != 1:
+        return None
+    member = members[0]
+    matches = [disk for disk in drives.values()
+               if disk["identity"].strip() == member["identity"] and disk["size"] == member["size"]]
+    if len(matches) != 1:
+        return True
+    return matches[0]["health"]["state"] in FAULTS
+
+
+def read_states(disks):
     # Reuse the normal SMART inventory. Multiple namespaces on one physical
     # drive share an LED, so the worst reported state wins.
     states = {}
-    for disk in cache.get()["disks"]:
+    for disk in disks:
         location = port(str((Path("/sys/class/block") / disk["kname"]).resolve()))
         if location:
             failed = disk["health"]["state"] in FAULTS
@@ -113,16 +146,16 @@ def writer(fd):
 
 
 def display(send, order, states, previous, phase):
-    """Change only the six drive channels. Power, LAN and RGB stay untouched."""
+    """Channel 3 is the optional front network indicator, separate from the NIC."""
     # The N1 has paired white and amber outputs. SATA starts at bit 2
     # in bank zero. NVMe starts at bit 0 in bank one. Use the steady mode
     # and time the fault signal ourselves because firmware blink rates vary.
-    for index, name in enumerate(order):
+    channels = [1, 2, 4, 5, 6, 7, 3]
+    order = order + ["usb"]
+    for channel, name in zip(channels, order):
         lit = name in states and (not states[name] or phase)
         if previous.get(name) == lit:
             continue
-        # Skip power (channel 0) and network (channel 3) in the first bank.
-        channel = (1, 2, 4, 5, 6, 7)[index]
         bank, bit = divmod(2 * channel, 8)
         if name not in previous:
             send(0x50 + 2 * channel, 0)
@@ -134,13 +167,16 @@ def display(send, order, states, previous, phase):
 class Controller:
     """One writer for startup, live mode changes and fault blinking."""
 
-    def __init__(self, cache, stop):
+    def __init__(self, cache, stop, manager=None):
+        self.manager = manager
         self.cache = cache
         self.stop = stop
         self.lock = Lock()
         self.changed = Event()
         self.mode = "disabled"
         self.order = PORTS
+        self.usb = "backup"
+        self.usb_states = {}
         self.error = ""
         self.states = {}
         self.worker = None
@@ -154,8 +190,12 @@ class Controller:
             supported = False
         except ValueError:
             supported = False
+        choices = {}
+        if supported:
+            for key, disk in usb_drives(self.cache.get()["disks"]).items():
+                choices[key] = dict(name=disk["kname"], caption=disk_caption(disk), size=disk["size"])
         with self.lock:
-            return dict(supported=supported, mode=self.mode, order=self.order,
+            return dict(usb=self.usb, choices=choices, supported=supported, mode=self.mode, order=self.order,
                         error=self.error, states=self.states)
 
     def start(self):
@@ -170,24 +210,31 @@ class Controller:
             self.error = "LED-Konfiguration, BIOS und SMBus prüfen."
             logging.error(self.error)
 
-    def save(self, mode, order):
+    def save(self, mode, order, usb=None):
         # The browser can select only a mode and the order within each
         # connector family. Never accept firmware values or register numbers.
         if (mode not in ("auto", "off") or not isinstance(order, list)
                 or not all(isinstance(item, str) for item in order)
                 or sorted(order[:2]) != PORTS[:2] or sorted(order[2:]) != PORTS[2:]):
             raise StorageError("[AS-2401] Jeden Anschluss genau einmal zuordnen.")
-        if not self.snapshot()["supported"]:
+        status = self.snapshot()
+        if not status["supported"]:
             raise StorageError("[AS-2402] LincStation N1 oder SMBus nicht verfügbar.")
         with self.lock:
+            # An old browser form must preserve an existing assignment.
+            if usb is None:
+                usb = self.usb
+            if not isinstance(usb, str) or (usb not in ("backup", "off", self.usb) and usb not in status["choices"]):
+                raise StorageError("[AS-2407] USB-Laufwerk fehlt oder ist nicht eindeutig. Status aktualisieren.")
             if CONFIG.is_symlink():
                 raise StorageError("[AS-2403] LED-Konfigurationspfad unsicher.")
-            data = dict(enabled=True, mode=mode, led_order=order,
+            data = dict(enabled=True, mode=mode, led_order=order, usb=usb,
                         confirmed_bios=(DMI / "bios_version").read_text().strip())
             atomic(CONFIG, json.dumps(data).encode())
-            self.activate(order, mode)
+            self.activate(order, mode, usb)
 
-    def activate(self, order, mode):
+    def activate(self, order, mode, usb):
+        self.usb = usb
         self.mode, self.order = mode, order
         self.error = ""
         self.changed.set()
@@ -199,8 +246,14 @@ class Controller:
         # SMART can block for seconds. Never delay the 250 ms half-cycle.
         while not finished.is_set():
             try:
-                current = read_states(self.cache)
+                disks = self.cache.get()["disks"]
+                current = read_states(disks)
+                drives = usb_drives(disks)
+                usb_states = {key: disk["health"]["state"] in FAULTS for key, disk in drives.items()}
+                pools = self.manager.state["pools"] if self.manager else []
+                usb_states["backup"] = backup_state(pools, drives)
                 with self.lock:
+                    self.usb_states = usb_states
                     self.states = {**dict.fromkeys(self.states, True), **current}
             except Exception:
                 logging.warning("N1-LEDs · Inventar fehlt, letzte Anzeige bleibt erhalten.")
@@ -219,7 +272,15 @@ class Controller:
                             previous.clear()
                             self.changed.clear()
                         order = self.order
-                        states = self.states if self.mode == "auto" else {}
+                        usb = self.usb
+                        states = {}
+                        if self.mode == "auto":
+                            states = self.states.copy()
+                            # Keep the light dark until the first inventory is ready.
+                            if usb != "off" and self.usb_states:
+                                fault = self.usb_states.get(usb, True)
+                                if fault is not None:
+                                    states["usb"] = fault
                     tick = int(time.monotonic() * 4)
                     display(send, order, states, previous, tick % 2 == 0)
                     self.changed.wait(max(0, (tick + 1) / 4 - time.monotonic()))

@@ -10,6 +10,8 @@ import re
 import subprocess
 import sys
 import tempfile
+from threading import Lock
+import time
 
 import linux_storage as host
 from storage import StorageError, atomic
@@ -22,6 +24,46 @@ REPORT = host.STATE / "system-job.json"
 
 def revision():
     return (BASE / "current/REVISION").read_text().strip()
+
+
+class UpdateCheck:
+    """Share one read-only GitHub observation across all admin sessions."""
+
+    def __init__(self):
+        self.lock = Lock()
+        self.expires = 0
+        self.result = None
+
+    def get(self):
+        # Serialize cache misses, including concurrent refreshes from other
+        # browsers. Failed attempts get the same cooldown as successful ones.
+        with self.lock:
+            if self.result is None or time.monotonic() >= self.expires:
+                try:
+                    remote = self.remote_revision()
+                except (OSError, subprocess.SubprocessError, ValueError):
+                    remote = None
+                self.result = dict(remote=remote, checked=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+                self.expires = time.monotonic() + 120
+            return self.result.copy()
+
+    @staticmethod
+    def remote_revision():
+        # The daemon has no Internet sockets. Run a fixed, unprivileged Git
+        # query outside it, without a working copy or access to user secrets.
+        command = ["systemd-run", "--quiet", "--wait", "--pipe", "--collect",
+                   "-p", "DynamicUser=yes", "-p", "NoNewPrivileges=yes",
+                   "-p", "PrivateDevices=yes", "-p", "ProtectHome=yes",
+                   "-p", "ProtectSystem=strict", "-p", "CapabilityBoundingSet=",
+                   "-p", "RuntimeMaxSec=8s", "--setenv=GIT_TERMINAL_PROMPT=0",
+                   "--setenv=GIT_CONFIG_NOSYSTEM=1", "/usr/bin/git", "ls-remote",
+                   "--exit-code", "--refs", REMOTE, "refs/heads/main"]
+        output = subprocess.run(command, env=host.ENV, stdin=subprocess.DEVNULL,
+                                capture_output=True, check=True, timeout=10, text=True).stdout
+        match = re.fullmatch(r"([0-9a-f]{40}|[0-9a-f]{64})\trefs/heads/main", output.strip())
+        if not match:
+            raise ValueError("Unexpected Git reference")
+        return match[1]
 
 
 def report(stage, running):

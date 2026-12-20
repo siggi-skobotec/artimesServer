@@ -550,23 +550,32 @@ class Browser(unittest.TestCase):
         self.assertIn('href="/system"', self.body)
         order = ["sata1", "sata2", "m2_1", "m2_2", "m2_3", "m2_4"]
         self.storage.return_value = dict(revision="a"*40, job={}, busy=False,
-            leds=dict(supported=True, order=order, mode="disabled", error=""))
+            leds=dict(supported=True, order=order, mode="disabled", error="", usb="a"*64,
+                      choices={"a"*64:dict(caption="USB", name="sda", size=2**41)}))
         self.assertEqual(self.call("/system"), 200)
         # Only the outer layout may reserve space for the navigation.
         self.assertEqual(self.body.count('class="stack"'), 1)
         self.assertEqual(self.body.count('<section class="surface">'), 2)
-        self.assertIn("Alle sechs", self.body)
+        for remote, label in (("a"*40, "ArtimesServer ist aktuell"),
+                              ("b"*40, "Andere Version auf GitHub"), (None, "GitHub-Prüfung fehlgeschlagen")):
+            self.storage.return_value["check"] = dict(remote=remote, checked="2026-12-20T01:02:00+00:00")
+            self.assertEqual(self.call("/system"), 200)
+            self.assertIn(label, self.body)
+            self.assertIn("Zuletzt geprüft", self.body)
+        self.assertIn("Alle gesteuerten", self.body)
+        self.assertIn("USB · 2,0 TiB · /dev/sda", self.body)
+        self.assertIn('value="' + 'a'*64 + '" selected', self.body)
         self.assertIn("Update starten", self.body)
         self.assertIn("Server neu starten", self.body)
         token = self.token()
         self.assertEqual(self.call("/system", dict(action="update", csrf="wrong")), 403)
         self.assertEqual(self.call("/system", dict(action="shell", csrf=token)), 400)
         for action in ("leds", "update", "reboot"):
-            fields = dict(action=action, confirm="yes", password="fixture", csrf=token, mode="off")
+            fields = dict(action=action, confirm="yes", password="fixture", csrf=token, mode="off", usb="a"*64)
             fields.update({"slot"+str(i):port for i,port in enumerate(order)})
             self.assertEqual(self.call("/system", fields), 303)
             self.storage.assert_called_with("system", action=action, password="fixture",
-                                            confirmed=True, mode="off", order=order)
+                                            confirmed=True, mode="off", usb="a"*64, order=order)
 
     def test_network_admin_only(self):
         self.login("user")

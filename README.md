@@ -117,6 +117,8 @@ ArtimesServer steht unter der [GNU GPL Version 3 oder höher](LICENSE) (`GPL-3.0
 
 Unter **System** können Administratoren die [Laufwerksanzeigen der LincStation N1](docs/n1-leds.md) einrichten, ArtimesServer aktualisieren und den Server neu starten. Jede Änderung erfordert eine Bestätigung und das ArtimesServer-Adminpasswort.
 
+Beim Öffnen oder Aktualisieren der Systemseite vergleicht Artimes die installierte Git-Kennung mit `main` auf GitHub. Der Verwaltungsdienst speichert das Ergebnis auch bei Fehlern für zwei Minuten über alle Browser hinweg. Die Prüfung installiert nichts.
+
 - **Update starten** lädt den aktuellen Stand von `main` aus diesem GitHub-Projekt über `git pull --ff-only` in ein separates temporäres Verzeichnis und führt `install.sh --update` als root aus. Das setzt Vertrauen in den veröffentlichten Quellstand voraus. Das persönliche Git-Verzeichnis bleibt unverändert. Der installierte Commit muss in der Historie von `main` liegen.
 - **Server neu starten** trennt alle Verbindungen. Vorher offene Dokumente speichern. Während laufender Speicheraufträge sind Update und Neustart gesperrt.
 

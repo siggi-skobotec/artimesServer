@@ -46,6 +46,7 @@ class StorageAPI:
         self.lock = Lock()
         self.ddns_lock = Lock()
         self.system_lock = Lock()
+        self.update_check = system_admin.UpdateCheck()
         self.leds = None
 
     def authenticate(self, password) -> None:
@@ -82,14 +83,18 @@ class StorageAPI:
         if operation == "storage.system":
             action = request.get("action")
             if action == "status":
-                return dict(**system_admin.status(), leds=self.leds.snapshot())
+                # Never delay a reboot or an installation with a version query.
+                data = system_admin.status()
+                if not data["busy"]:
+                    data["check"] = self.update_check.get()
+                return dict(**data, leds=self.leds.snapshot())
             require(action in ("leds", "update", "reboot") and request.get("confirmed") is True,
                     "Systemaktion bestätigen.", 1314)
             if uid != 0:
                 self.authenticate(request.get("password"))
             with self.system_lock:
                 if action == "leds":
-                    self.leds.save(request.get("mode"), request.get("order"))
+                    self.leds.save(request.get("mode"), request.get("order"), request.get("usb"))
                 else:
                     system_admin.launch(action, manager)
             return {"accepted": True}
@@ -279,7 +284,7 @@ def main() -> None:
         writer.start()
         Thread(target=api.network.run, daemon=True).start()
         # No hardware access occurs until an administrator enables the LEDs.
-        api.leds = n1_leds.Controller(server.cache, sampler.stop)
+        api.leds = n1_leds.Controller(server.cache, sampler.stop, manager)
         api.leds.start()
         if manager:
             try:
